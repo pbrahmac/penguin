@@ -6,22 +6,35 @@ This document is a self-contained plan for implementing Penguin, a macOS menu ba
 
 Penguin is a native SwiftUI app (`MenuBarExtra`) that lives in the macOS menu bar and downloads videos and audio via yt-dlp. It is not an Xcode project — it is a Swift Package with a `build.sh` script that assembles a `.app` bundle. This keeps the repo simple and buildable from the command line.
 
-The app is called **Penguin** (a play on "PenGUIn" — a GUI wrapper for yt-dlp). The repo is `https://github.com/pbrahmac/penguin.git`.
+The app is called **Penguin**. The repo is `https://github.com/pbrahmac/penguin.git`.
 
-## Environment facts (verified on the target machine)
+**Portability requirement:** the app must work for anyone on macOS, not just the machine it was developed on. No machine-specific paths, usernames, or UUIDs may be hardcoded. Everything machine-specific (yt-dlp location, Yab profile, ffmpeg) must be discovered at runtime, with a clear error and install instructions when something is missing.
 
-- macOS 27.2.1, Apple Silicon (arm64)
-- Xcode 27.2, Swift 6.4.2 (`/usr/bin/swift`)
-- yt-dlp 2026.11.23 at `/opt/homebrew/bin/yt-dlp` (Homebrew)
-- ffmpeg 9.1 at `/opt/homebrew/bin/ffmpeg`
-- Yab browser (Chromium-based) at `/Applications/yab.app`
-  - Yab stores cookies in a Chromium SQLite DB at:
-    `~/Library/Application Support/Yab/Chromium/space-00000000-0000-0000-0000-000000000001/Cookies`
-    (2966 cookies). All 5 Yab spaces share this one profile (all spaces have `ownSignIns: false`).
-  - Yab's keychain item is `Yab Safe Storage` (service name), NOT `Chromium Safe Storage`.
-  - Verified: `security find-generic-password -l "Yab Safe Storage"` succeeds; `-l "Chromium Safe Storage"` fails.
-- yt-dlp's `--cookies-from-browser chromium:<path>` fails on macOS for Yab because it looks for the `Chromium Safe Storage` keychain item, finds nothing, and extracts **0 cookies**.
-- Verified fix: run yt-dlp's own Python with a monkeypatch (`keyring_name = 'Yab'`) to extract cookies from Yab's DB, write a `cookies.txt`, and pass `--cookies <file>` to yt-dlp. Verified: **2912 cookies extracted**.
+## Environment assumptions (generic)
+
+- macOS 13+ (for `MenuBarExtra`), Apple Silicon or Intel
+- Xcode / Swift toolchain (for building; not required at runtime)
+- yt-dlp installed (e.g. `brew install yt-dlp`) — required at runtime
+- ffmpeg installed (e.g. `brew install ffmpeg`) — required for audio extraction and video merging
+- Yab browser (Chromium-based) — optional; used for cookie extraction. Other browsers are also supported.
+
+## Discovery at runtime (no hardcoded paths)
+
+### yt-dlp
+1. Search `PATH` for `yt-dlp` (e.g. via `which` or a `Process` lookup).
+2. Fall back to common install locations: `/opt/homebrew/bin/yt-dlp` (Apple Silicon Homebrew) and `/usr/local/bin/yt-dlp` (Intel Homebrew).
+3. If not found, show a clear error in the popover with the install command (`brew install yt-dlp`) and disable the Download button.
+
+### ffmpeg
+- Check `PATH` for `ffmpeg`. If missing, show a clear error with the install command (`brew install ffmpeg`) and disable audio downloads (video downloads may still work if yt-dlp can merge without ffmpeg — but in practice ffmpeg is required, so disable downloads entirely).
+
+### Yab cookie profile
+- Yab stores cookies in a Chromium SQLite DB at `~/Library/Application Support/Yab/Chromium/space-<id>/Cookies`.
+- **Do not hardcode the space UUID.** At runtime, enumerate `~/Library/Application Support/Yab/Chromium/space-*/Cookies` and use the first one found. If none exists, show a clear error ("Yab not found or no cookie profile found") and fall back to the manual cookies.txt option.
+- Yab's keychain item is `Yab Safe Storage` (service name). This is the standard for Yab and is not machine-specific.
+
+### Python interpreter for cookie extraction
+- Read the shebang line of the yt-dlp script (e.g. `#!/opt/homebrew/Cellar/yt-dlp/.../bin/python`) to find the Python interpreter yt-dlp was installed with. Use that Python to run the embedded `extract_cookies.py`. This avoids depending on the system `python3`, which may not have `yt_dlp` importable.
 
 ## Architecture
 
@@ -54,7 +67,7 @@ yt-dlp-gui/
   - Format picker: **Video** / **Audio**
   - Quality dropdown (video only): Best / 2160p / 1440p / 1080p / 720p / 480p / 360p
   - Audio format picker (audio only): mp3 (default) / m4a / opus — audio quality is always highest (`--audio-quality 0`), no quality dropdown
-  - **Download** button (disabled when URL empty)
+  - **Download** button (disabled when URL empty or yt-dlp/ffmpeg missing)
   - Progress bar + percentage + speed/ETA while downloading
   - Recent downloads list (last ~10) with "Reveal in Finder"
   - Settings gear → popover/sheet: output folder, cookies source, default quality/format
@@ -76,8 +89,8 @@ yt-dlp-gui/
 
 ### 3. Cookie extraction (`CookieExtractor.swift` + `extract_cookies.py`)
 
-- Find yt-dlp: search PATH (`which yt-dlp`), fall back to `/opt/homebrew/bin/yt-dlp`.
-- Read the shebang line of the yt-dlp script → the Python interpreter (e.g. `/opt/homebrew/Cellar/yt-dlp/.../bin/python`).
+- Find yt-dlp (see Discovery above).
+- Read the shebang line of the yt-dlp script → the Python interpreter.
 - Run that Python with the embedded `extract_cookies.py`, passing the Yab profile path. The helper:
   - Monkeypatches `yt_dlp.cookies._get_chromium_based_browser_settings` to return `keyring_name='Yab'`.
   - Calls `extract_cookies_from_browser('chromium', profile_path)`.
@@ -122,14 +135,16 @@ For Yab: custom extraction → `--cookies <file>`. For all other browsers: `--co
 - No login/sign-in flow (Yab handles that).
 - No video editing / format conversion beyond yt-dlp's defaults.
 - No auto-update of yt-dlp.
-- No multi-space cookie selection (only one profile exists; can add later).
+- No multi-space cookie selection (only one profile exists in practice; can add later).
 
 ## Risks / notes
 
-- **yt-dlp path**: if yt-dlp isn't on PATH, the app shows a clear error with the install command (`brew install yt-dlp`).
+- **yt-dlp path**: if yt-dlp isn't found, the app shows a clear error with the install command (`brew install yt-dlp`) and disables downloads.
+- **ffmpeg missing**: same pattern — clear error with `brew install ffmpeg`.
 - **Keychain prompt**: `security find-generic-password` may prompt for the login keychain password on first run — that's expected and one-time.
 - **Cookies per download**: extraction is fast (~1s); running it per download keeps auth fresh.
 - **Swift Package + .app bundle**: slightly less polished than an Xcode project, but keeps the repo simple and buildable from the CLI.
+- **Yab not installed**: the app must still work for other browsers; Yab is only the default cookie source, not a hard dependency.
 
 ## Build order
 

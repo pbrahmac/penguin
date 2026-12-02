@@ -1,8 +1,6 @@
-# Penguin
+# Pen<u>gui</u>n
 
 Penguin is a small macOS menu bar app that wraps [yt-dlp](https://github.com/yt-dlp/yt-dlp). It lets you download videos and audio from the menu bar — paste a URL, pick a format and quality, and hit Download.
-
-The name is a play on words: "PenGUIn" — a GUI wrapper for yt-dlp.
 
 ## What it does
 
