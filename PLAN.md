@@ -1,0 +1,141 @@
+# Penguin — Implementation Plan
+
+This document is a self-contained plan for implementing Penguin, a macOS menu bar app that wraps yt-dlp. A new agent should be able to implement it from this document alone, without any prior context.
+
+## Overview
+
+Penguin is a native SwiftUI app (`MenuBarExtra`) that lives in the macOS menu bar and downloads videos and audio via yt-dlp. It is not an Xcode project — it is a Swift Package with a `build.sh` script that assembles a `.app` bundle. This keeps the repo simple and buildable from the command line.
+
+The app is called **Penguin** (a play on "PenGUIn" — a GUI wrapper for yt-dlp). The repo is `https://github.com/pbrahmac/penguin.git`.
+
+## Environment facts (verified on the target machine)
+
+- macOS 27.2.1, Apple Silicon (arm64)
+- Xcode 27.2, Swift 6.4.2 (`/usr/bin/swift`)
+- yt-dlp 2026.11.23 at `/opt/homebrew/bin/yt-dlp` (Homebrew)
+- ffmpeg 9.1 at `/opt/homebrew/bin/ffmpeg`
+- Yab browser (Chromium-based) at `/Applications/yab.app`
+  - Yab stores cookies in a Chromium SQLite DB at:
+    `~/Library/Application Support/Yab/Chromium/space-00000000-0000-0000-0000-000000000001/Cookies`
+    (2966 cookies). All 5 Yab spaces share this one profile (all spaces have `ownSignIns: false`).
+  - Yab's keychain item is `Yab Safe Storage` (service name), NOT `Chromium Safe Storage`.
+  - Verified: `security find-generic-password -l "Yab Safe Storage"` succeeds; `-l "Chromium Safe Storage"` fails.
+- yt-dlp's `--cookies-from-browser chromium:<path>` fails on macOS for Yab because it looks for the `Chromium Safe Storage` keychain item, finds nothing, and extracts **0 cookies**.
+- Verified fix: run yt-dlp's own Python with a monkeypatch (`keyring_name = 'Yab'`) to extract cookies from Yab's DB, write a `cookies.txt`, and pass `--cookies <file>` to yt-dlp. Verified: **2912 cookies extracted**.
+
+## Architecture
+
+```
+yt-dlp-gui/
+├── Package.swift                  # Swift Package, executable target
+├── Sources/
+│   └── Penguin/
+│       ├── App.swift              # @main, MenuBarExtra
+│       ├── MenuBarContent.swift   # popover UI
+│       ├── DownloadManager.swift  # queue + yt-dlp subprocess
+│       ├── CookieExtractor.swift  # finds yt-dlp, runs helper, returns cookies.txt
+│       ├── Settings.swift         # UserDefaults-backed settings
+│       ├── RecentDownloads.swift  # persisted recent list
+│       └── Resources/
+│           └── extract_cookies.py # embedded helper (monkeypatch + cookies.txt writer)
+├── build.sh                       # swift build + assemble .app bundle
+├── Info.plist                     # bundle metadata
+├── README.md
+└── PLAN.md
+```
+
+## Key components
+
+### 1. Menu bar UI (`MenuBarContent.swift`)
+
+- `MenuBarExtra` with a download icon (e.g. `arrow.down.circle`).
+- Popover containing:
+  - URL text field (paste from clipboard; a "Paste" button)
+  - Format picker: **Video** / **Audio**
+  - Quality dropdown (video only): Best / 2160p / 1440p / 1080p / 720p / 480p / 360p
+  - Audio format picker (audio only): mp3 (default) / m4a / opus — audio quality is always highest (`--audio-quality 0`), no quality dropdown
+  - **Download** button (disabled when URL empty)
+  - Progress bar + percentage + speed/ETA while downloading
+  - Recent downloads list (last ~10) with "Reveal in Finder"
+  - Settings gear → popover/sheet: output folder, cookies source, default quality/format
+- Keyboard: ⌘↩ to download from the URL field.
+
+### 2. Download manager (`DownloadManager.swift`)
+
+- Serial queue (one active download at a time; queue the rest).
+- Spawns `yt-dlp` as a subprocess (`Process`), stdout/stderr captured.
+- Builds the command:
+  - Video: `yt-dlp -f "bv*[height<=1080]+ba/b" --merge-output-format mp4 --cookies <file> -o "<output>/%(title)s.%(ext)s" <url>`
+    - For "Best": no height cap (`-f "bv*+ba/b"`)
+    - For 2160p/1440p/1080p/720p/480p/360p: `-f "bv*[height<=<N>]+ba/b"`
+  - Audio: `yt-dlp -x --audio-format mp3 --audio-quality 0 --cookies <file> -o "<output>/%(title)s.%(ext)s" <url>`
+- Parses stdout for `[download]  NN.N%` progress → updates UI.
+- On completion: sends a macOS notification ("Download complete"), adds to recent downloads, reveals in Finder on click.
+- On failure: notification with the error; keeps the queue going.
+- Cancel button per active download.
+
+### 3. Cookie extraction (`CookieExtractor.swift` + `extract_cookies.py`)
+
+- Find yt-dlp: search PATH (`which yt-dlp`), fall back to `/opt/homebrew/bin/yt-dlp`.
+- Read the shebang line of the yt-dlp script → the Python interpreter (e.g. `/opt/homebrew/Cellar/yt-dlp/.../bin/python`).
+- Run that Python with the embedded `extract_cookies.py`, passing the Yab profile path. The helper:
+  - Monkeypatches `yt_dlp.cookies._get_chromium_based_browser_settings` to return `keyring_name='Yab'`.
+  - Calls `extract_cookies_from_browser('chromium', profile_path)`.
+  - Writes a Netscape `cookies.txt` to a temp file.
+- Returns the cookies.txt path; the app passes `--cookies <file>` to yt-dlp.
+- Cookie extraction happens per-download (fresh cookies), not cached — avoids stale auth.
+
+### 4. Browser picker (cookies)
+
+Settings gets a **"Cookies from"** dropdown with all yt-dlp-supported browsers:
+- **Yab** (default) — custom extraction path (above)
+- Chrome, Chromium, Brave, Edge, Opera, Vivaldi, Whale — yt-dlp's native `--cookies-from-browser <browser>` (handles the correct keychain item automatically)
+- Safari — yt-dlp native (`--cookies-from-browser safari`)
+- Firefox — yt-dlp native (`--cookies-from-browser firefox`)
+- **Manual cookies.txt** — user-supplied path (skips extraction)
+
+For Yab: custom extraction → `--cookies <file>`. For all other browsers: `--cookies-from-browser <browser>` directly. For manual: `--cookies <user-path>`.
+
+### 5. Settings (`Settings.swift`)
+
+- Output folder (default `~/Downloads`)
+- Cookies source: Yab (default) / Chrome / Chromium / Brave / Edge / Safari / Firefox / Opera / Vivaldi / Whale / Manual path
+- Default quality / audio format
+- Persisted in `UserDefaults`.
+
+### 6. Recent downloads (`RecentDownloads.swift`)
+
+- JSON file in `~/Library/Application Support/Penguin/recent.json`.
+- Stores: title, path, format, timestamp.
+- "Reveal in Finder" via `NSWorkspace.shared.activateFileViewerSelecting`.
+
+### 7. Build & packaging (`build.sh`)
+
+- `swift build -c release`
+- Assemble `Penguin.app` (binary + Info.plist + embedded Python helper).
+- `codesign --force --deep --sign - Penguin.app` (ad-hoc, local use).
+- Optional: `open Penguin.app` to launch.
+- No Xcode project needed — builds from the command line.
+
+## What is NOT in scope
+
+- No login/sign-in flow (Yab handles that).
+- No video editing / format conversion beyond yt-dlp's defaults.
+- No auto-update of yt-dlp.
+- No multi-space cookie selection (only one profile exists; can add later).
+
+## Risks / notes
+
+- **yt-dlp path**: if yt-dlp isn't on PATH, the app shows a clear error with the install command (`brew install yt-dlp`).
+- **Keychain prompt**: `security find-generic-password` may prompt for the login keychain password on first run — that's expected and one-time.
+- **Cookies per download**: extraction is fast (~1s); running it per download keeps auth fresh.
+- **Swift Package + .app bundle**: slightly less polished than an Xcode project, but keeps the repo simple and buildable from the CLI.
+
+## Build order
+
+1. `Package.swift` + `App.swift` (menu bar icon, empty popover) — verify it launches.
+2. `CookieExtractor.swift` + `extract_cookies.py` — verify cookies.txt generation.
+3. `DownloadManager.swift` — spawn yt-dlp, parse progress, notifications.
+4. `MenuBarContent.swift` — full UI (URL field, format, quality dropdown, progress, recent list).
+5. `Settings.swift` + `RecentDownloads.swift` — persistence.
+6. `build.sh` + `Info.plist` + `README.md`.
