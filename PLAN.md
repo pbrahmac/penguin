@@ -36,6 +36,49 @@ The app is called **Penguin**. The repo is `https://github.com/pbrahmac/penguin.
 ### Python interpreter for cookie extraction
 - Read the shebang line of the yt-dlp script (e.g. `#!/opt/homebrew/Cellar/yt-dlp/.../bin/python`) to find the Python interpreter yt-dlp was installed with. Use that Python to run the embedded `extract_cookies.py`. This avoids depending on the system `python3`, which may not have `yt_dlp` importable.
 
+## Startup dependency check & install flow
+
+On launch, the app runs a dependency check **before** showing the normal popover. The check is non-destructive and read-only; installation only happens after the user clicks a button.
+
+### Step 1 — Check dependencies (read-only)
+- Find yt-dlp (PATH → `/opt/homebrew/bin/yt-dlp` → `/usr/local/bin/yt-dlp`).
+- Find ffmpeg (PATH → `/opt/homebrew/bin/ffmpeg` → `/usr/local/bin/ffmpeg`).
+- If both are found → normal mode (Download button enabled).
+
+### Step 2 — If anything is missing, show a setup popover
+- The popover shows which dependencies are missing (e.g. "yt-dlp: not found", "ffmpeg: not found").
+- A prominent **"Install dependencies"** button.
+- A **"Skip for now"** button (user can install manually later; Download stays disabled).
+
+### Step 3 — Install (user-initiated, streamed)
+The app runs the install as a subprocess and streams output into the popover.
+
+**If Homebrew is missing** (`brew` not on PATH, `/opt/homebrew/bin/brew`, or `/usr/local/bin/brew`):
+- On **Apple Silicon**: run the official installer with `NONINTERACTIVE=1` (skips the interactive "Press RETURN" prompt):
+  `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
+  - This may need `sudo` for `/etc/paths.d` and chown; in non-interactive mode it uses `sudo -n` and continues with `HOMEBREW_NO_SUDO=1` if sudo is unavailable.
+  - Requires a usable `git` and `curl` (present on macOS with Command Line Tools).
+  - On failure, show the error and the manual install command.
+- On **Intel**: the official installer does not support Intel Macs. Show a manual message with the Homebrew install command and the yt-dlp/ffmpeg install commands; do not attempt the install.
+
+**Once Homebrew is present**, install the missing packages:
+- `brew install yt-dlp` (if yt-dlp missing)
+- `brew install ffmpeg` (if ffmpeg missing)
+- Run them as one command if both are missing (`brew install yt-dlp ffmpeg`).
+- yt-dlp and ffmpeg are prebuilt bottles — no compilation, no sudo required.
+
+### Step 4 — Re-check and enable
+- After the install subprocess exits, re-run the dependency check.
+- If both are found → switch to normal mode (Download button enabled).
+- If still missing → show the error and the manual install commands.
+
+### Failure handling
+- Any subprocess failure (non-zero exit, timeout, or missing git/curl) → show the error in the popover with the manual install commands:
+  - `brew install yt-dlp ffmpeg`
+  - Homebrew: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
+- The app never installs anything without the user clicking "Install dependencies".
+- The install runs in the background; the popover shows live progress (last N lines of output) and a cancel button.
+
 ## Architecture
 
 ```
@@ -139,8 +182,7 @@ For Yab: custom extraction → `--cookies <file>`. For all other browsers: `--co
 
 ## Risks / notes
 
-- **yt-dlp path**: if yt-dlp isn't found, the app shows a clear error with the install command (`brew install yt-dlp`) and disables downloads.
-- **ffmpeg missing**: same pattern — clear error with `brew install ffmpeg`.
+- **yt-dlp / ffmpeg missing**: the startup flow (see above) checks for both on launch and offers to install them via Homebrew. If the install fails or the user skips, the app shows the manual install commands and disables downloads.
 - **Keychain prompt**: `security find-generic-password` may prompt for the login keychain password on first run — that's expected and one-time.
 - **Cookies per download**: extraction is fast (~1s); running it per download keeps auth fresh.
 - **Swift Package + .app bundle**: slightly less polished than an Xcode project, but keeps the repo simple and buildable from the CLI.
@@ -149,8 +191,10 @@ For Yab: custom extraction → `--cookies <file>`. For all other browsers: `--co
 ## Build order
 
 1. `Package.swift` + `App.swift` (menu bar icon, empty popover) — verify it launches.
-2. `CookieExtractor.swift` + `extract_cookies.py` — verify cookies.txt generation.
-3. `DownloadManager.swift` — spawn yt-dlp, parse progress, notifications.
-4. `MenuBarContent.swift` — full UI (URL field, format, quality dropdown, progress, recent list).
-5. `Settings.swift` + `RecentDownloads.swift` — persistence.
-6. `build.sh` + `Info.plist` + `README.md`.
+2. `DependencyCheck.swift` — read-only check for yt-dlp/ffmpeg + setup popover (Install/Skip buttons).
+3. `Installer.swift` — Homebrew install flow (official installer with `NONINTERACTIVE=1`, then `brew install yt-dlp ffmpeg`), streamed output, re-check on completion.
+4. `CookieExtractor.swift` + `extract_cookies.py` — verify cookies.txt generation.
+5. `DownloadManager.swift` — spawn yt-dlp, parse progress, notifications.
+6. `MenuBarContent.swift` — full UI (URL field, format, quality dropdown, progress, recent list).
+7. `Settings.swift` + `RecentDownloads.swift` — persistence.
+8. `build.sh` + `Info.plist` + `README.md`.
