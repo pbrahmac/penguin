@@ -1,267 +1,510 @@
 # Penguin — Implementation Plan
 
-This document is a self-contained plan for implementing Penguin, a macOS menu bar app that wraps yt-dlp. A new agent should be able to implement it from this document alone, without any prior context.
+> **Status:** Planning / early development  
+> **Platform:** macOS 26 (Tahoe) and later  
+> **Architecture:** Apple Silicon (`arm64`)  
+> **UI:** SwiftUI menu-bar app, designed for macOS 26 and Liquid Glass  
+> **Core engine:** `yt-dlp`  
+> **Supporting tool:** `ffmpeg`
 
-## Overview
+## 1. Product goals
 
-Penguin is a native SwiftUI app (`MenuBarExtra`) that lives in the macOS menu bar and downloads videos and audio via yt-dlp. It is not an Xcode project — it is a Swift Package with a `build.sh` script that assembles a `.app` bundle. This keeps the repo simple and buildable from the command line.
+Penguin is a native macOS menu-bar interface for `yt-dlp`. It should make common downloads approachable without hiding the power or limitations of the underlying tool.
 
-The app is called **Penguin**. The repo is `https://github.com/pbrahmac/penguin.git`.
+The initial product should provide:
 
-**Portability requirement:** the app must work for anyone on macOS, not just the machine it was developed on. No machine-specific paths, usernames, or UUIDs may be hardcoded. Everything machine-specific (yt-dlp location, Yab profile, ffmpeg) must be discovered at runtime, with a clear error and install instructions when something is missing.
+- A compact menu-bar interface for submitting URLs and monitoring work.
+- Video and audio download modes with understandable quality choices.
+- Optional browser-cookie support for sites where the user is entitled to access content.
+- A reliable serial download queue, including progress, cancellation, and recovery from individual failures.
+- A concise recent-download history.
+- Clear dependency discovery and setup guidance.
+- A native macOS experience that respects system appearance and uses Liquid Glass where it improves hierarchy and interaction.
 
-**Distribution:** Penguin ships two ways — see [Distribution & release](#distribution--release). By default most users install the **prebuilt release** posted to GitHub (primary path); advanced users can optionally build it from source. The prebuilt path is signing + notarization, which ad-hoc local development is *not*.
+### Non-goals for the first release
 
-### Target platforms
+- A general-purpose media library or media player.
+- A browser, account manager, or service-specific authentication system.
+- Downloading protected content by bypassing DRM, paywalls, or access controls.
+- Installing or managing Homebrew on the user's behalf.
+- Multi-profile Yab management, advanced queue scheduling, or extensive playlist/channel management.
+- Intel support.
 
-- **macOS 26 (Tahoe) and later (Golden Gate)**, Apple Silicon (arm64) only. Intel Macs are out of scope — the installer and the build assume Homebrew at `/opt/homebrew/bin`, never `/usr/local/bin`.
-- Nothing older than macOS 26 is supported; do not target `macOS 13+`.
+## 2. Platform and design decisions
 
-## Environment assumptions (generic)
+### 2.1 Deployment target
 
-- macOS 26 (Tahoe)/arm64 (see Target platforms above)
-- Xcode / Swift toolchain (for building from source; not required at runtime)
-- yt-dlp installed (e.g. `brew install yt-dlp`) — required at runtime
-- ffmpeg installed (e.g. `brew install ffmpeg`) — required for audio extraction and video merging. yt-dlp needs it to merge two-part downloads and every non-single-file video.
-- Yab browser (Chromium-based) — optional; used for cookie extraction by default. Other browsers are also supported.
-- A GUI menu-bar app runs with a **minimal PATH** (`/usr/bin:/bin:/usr/sbin:/sbin`). Do not rely on Homebrew's `/opt/homebrew/bin` being on that PATH — the app and its subprocesses must wire it up explicitly (see Discovery → subprocess PATH).
+Set the deployment target to **macOS 26.0** and build with the macOS 26 SDK (Xcode 26 or later).
 
-## Discovery at runtime (no hardcoded paths)
+This is intentional, not an accidental minimum. Penguin's design direction includes Liquid Glass, introduced with macOS 26. SwiftUI is an appropriate framework for adopting the new system design. Do not lower the deployment target to macOS 13 or add compatibility branches for older releases.
 
-### yt-dlp
-1. Search `PATH` for `yt-dlp` (via `Process` lookup or `which`).
-2. Fall back to common install locations: `/opt/homebrew/bin/yt-dlp` (Apple Silicon Homebrew). The Intel-style `/usr/local/bin/yt-dlp` fallback is out of scope.
-3. If not found, show a clear error in the popover with the install command (`brew install yt-dlp`) and disable the Download button.
+Use system controls and materials by default. Apply Liquid Glass to appropriate control surfaces, navigation, and actions; do not place glass behind every content region. Keep download information, progress, and text legible and visually calm. Prefer standard SwiftUI components and system behavior over hand-built imitations of system controls.
 
-### ffmpeg
-- Check `PATH` for `ffmpeg`. If missing, show a clear error with the install command (`brew install ffmpeg`) and disable downloads entirely (both audio and video). yt-dlp needs ffmpeg to merge two-part downloads, and every video download except a source that is already a single file goes through this merge.
+### 2.2 Architecture
 
-### Spawning yt-dlp and finding its dependencies (subprocess PATH)
-- **This is the one thing that must not be missed.** The app launches yt-dlp as a subprocess. A menu-bar GUI app launched from Finder/DMG gets a **minimal PATH** (`/usr/bin:/bin:/usr/sbin:/sbin`), so Homebrew's `/opt/homebrew/bin/yt-dlp` and `/opt/homebrew/bin/ffmpeg` are **not** on yt-dlp's subprocess PATH. yt-dlp then spawns `ffmpeg` (to merge video+audio) in its *own* subprocess, which inherits this broken PATH — so **every** video/audio download silently fails even after the startup check passes.
-- **Fix, always:** when spawning the `Process`, locate yt-dlp and ffmpeg at runtime (as above) and:
-  - Set `executable` to the **absolute** path of yt-dlp.
-  - Extend the subprocess environment `PATH` to include the directories of both yt-dlp and ffmpeg, plus `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` (e.g. prepend `/opt/homebrew/bin`).
-  - Robustly, also pass `--ffmpeg-location <abs path to ffmpeg>` (and `--exec <abs yt-dlp>`) so yt-dlp's own path lookup is authoritative regardless of the inherited PATH.
-- Apply the same PATH handling to the Python helper's interpreter (invoke it by absolute path from its shebang).
+- Native SwiftUI app using `MenuBarExtra`.
+- Apple Silicon only (`arm64`) for the initial release.
+- Swift Package Manager project.
+- `build.sh` assembles the `.app` bundle from the Swift package build output and resources.
+- Keep the download engine isolated behind a small service layer so UI state does not depend on yt-dlp output details.
+- Use a dedicated process/runner abstraction for subprocess launch, output parsing, cancellation, and test doubles.
+- Store user preferences and recent-download metadata in an app-specific Application Support location. Do not store cookies or authentication secrets in history or logs.
 
-### Yab cookie profile
-- Yab stores cookies in a Chromium SQLite DB at `~/Library/Application Support/Yab/Chromium/space-<id>/Cookies`.
-- **Do not hardcode the space UUID, and do not rely on "the first one found."** Listing order is not deterministic, and a user with multiple spaces/sign-in profiles can have several `space-*` directories. Prefer the **most recently modified** `space-*/Cookies` DB. Better: enumerate `~/Library/Application Support/Yab/spaces.json` to learn each space's **name**, and persist a per-space selection in Settings (see Cookie extraction) so a user with several spaces can pick the right one.
-- The profile directory is a **live, mutable target** owned by a running Chromium process: the `space-<id>` directory can be recreated or renamed at any time and may be momentarily invisible during enumeration. So **verify the `Cookies` file actually exists at use time**, and if extraction fails (file missing/locked, or the space has no session for the target site), surface a clear, user-visible error like *"Couldn't read cookies from Yab — make sure you're signed into the site in Yab, then try again"* in the popover and stop the download. Do not surface a raw exception.
-- Yab's keychain item is `Yab Safe Storage` (service name) — the standard for Yab and not machine-specific.
+Suggested source layout (adjust names to the actual package as implementation evolves):
 
-### Cookies: None
-- Add a **None** cookies option. Cookies are only needed for sites with auth/age/member restrictions; public videos work with **no cookies at all**. A user without a browser (or downloading a public video) should be able to proceed with no cookie source. When **None** is selected, pass no cookie flags to yt-dlp.
-
-### Python interpreter for cookie extraction
-- Read the shebang line of the yt-dlp script (e.g. `#!/opt/homebrew/Cellar/yt-dlp/.../bin/python`) to find the Python interpreter yt-dlp was installed with; verify it can `import yt_dlp` (Homebrew's yt-dlp bundles its own Python, so it will). Fall back in order if needed: the shebang interpreter → a `python3 -c "import yt_dlp"` probe.
-- If yt-dlp is a **static single-file binary** (e.g. the GitHub Releases build) rather than a Python script, there is no shebang to follow: it carries no interpreter and needs a separate Python+yt-dlp environment for the Yab custom extraction. In that case, skip the custom Yab extraction (fall back to the native `--cookies-from-browser` browsers and Manual/None), or prompt the user to install the Python version of yt-dlp to unlock Yab cookies.
-
-## Startup dependency check & install flow
-
-On launch, the app runs a dependency check **before** showing the normal popover. The check is non-destructive and read-only; installation only happens after the user clicks a button.
-
-### Step 1 — Check dependencies (read-only)
-- Find yt-dlp (PATH → `/opt/homebrew/bin/yt-dlp`).
-- Find ffmpeg (PATH → `/opt/homebrew/bin/ffmpeg`).
-- If both are found → normal mode (Download button enabled).
-
-### Step 2 — If anything is missing, show a setup popover
-- The popover shows which dependencies are missing (e.g. "yt-dlp: not found", "ffmpeg: not found").
-- A prominent **"Install dependencies"** button.
-- A **"Skip for now"** button (user can install manually later; Download stays disabled).
-
-### Step 3 — Install (user-initiated, streamed)
-The app runs the install as a subprocess and streams output into the popover.
-
-**If Homebrew is missing** (`brew` not on PATH, or `/opt/homebrew/bin/brew`):
-- On **Apple Silicon**: run the official installer with `NONINTERACTIVE=1` (skips the interactive "Press RETURN" prompt):
-  `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
-  - This may need `sudo` for `/etc/paths.d` and chown; in non-interactive mode it uses `sudo -n` and continues with `HOMEBREW_NO_SUDO=1` if sudo is unavailable.
-  - Requires a usable `git` and `curl` (present on macOS with Command Line Tools).
-  - **A menu-bar GUI app typically has no TTY and no cached admin credential, so `sudo` may fail with "a terminal is required to run the sudo command." If the install fails this way, fall back to showing the manual Homebrew install command and asking the user to run it themselves in Terminal.**
-  - On failure, show the error and the manual install command.
-
-**Once Homebrew is present**, install the missing packages:
-- `brew install yt-dlp` (if yt-dlp missing)
-- `brew install ffmpeg` (if ffmpeg missing)
-- Run them as one command if both are missing (`brew install yt-dlp ffmpeg`).
-- yt-dlp and ffmpeg are prebuilt bottles — no compilation, no sudo required.
-
-### Step 4 — Re-check and enable
-- After the install subprocess exits, re-run the dependency check.
-- If both are found → switch to normal mode (Download button enabled).
-- If still missing → show the error and the manual install commands.
-
-### Failure handling
-- Any subprocess failure (non-zero exit, timeout, or missing git/curl) → show the error in the popover with the manual install commands:
-  - `brew install yt-dlp ffmpeg`
-  - Homebrew: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
-- The app never installs anything without the user clicking "Install dependencies".
-- The install runs in the background; the popover shows live progress (last N lines of output) and a cancel button.
-
-## Architecture
-
-```
-yt-dlp-gui/
-├── Package.swift                  # Swift Package, executable target
+```text
+Penguin/
+├── Package.swift
 ├── Sources/
 │   └── Penguin/
-│       ├── App.swift              # @main, MenuBarExtra
-│       ├── MenuBarContent.swift   # popover UI
-│       ├── DownloadManager.swift  # queue + yt-dlp subprocess
-│       ├── CookieExtractor.swift  # finds yt-dlp, runs helper, returns cookies.txt
-│       ├── Settings.swift         # UserDefaults-backed settings
-│       ├── RecentDownloads.swift  # persisted recent list
+│       ├── App/
+│       ├── UI/
+│       ├── Models/
+│       ├── Services/
+│       │   ├── DependencyManager.swift
+│       │   ├── DownloadManager.swift
+│       │   ├── DownloadProcess.swift
+│       │   ├── ProgressParser.swift
+│       │   ├── CookieManager.swift
+│       │   └── HistoryStore.swift
 │       └── Resources/
-│           └── extract_cookies.py # embedded helper (monkeypatch + cookies.txt writer)
-├── build.sh                       # swift build + assemble .app bundle
-├── dist.sh                        # release: sign + notarize + DMG
-├── Info.plist                     # bundle metadata (LSUIElement=true, min macOS 26)
+│           └── extract_cookies.py
+├── Tests/
+│   └── PenguinTests/
+├── build.sh
 ├── README.md
 └── PLAN.md
 ```
 
-## Key components
+The Python helper must be included in the built app as a Swift Package resource (for example, through a declared resource bundle) and located at runtime through `Bundle.module` or the appropriate bundle API. Do not assume the current working directory or a source-tree-relative path exists in a packaged app.
 
-### 1. Menu bar UI (`MenuBarContent.swift`)
+## 3. Runtime dependencies and discovery
 
-- `MenuBarExtra` with a download icon (e.g. `arrow.down.circle`).
-- Popover containing:
-  - URL text field (paste from clipboard; a "Paste" button). On paste, **extract just the URL(s)** (strip surrounding prose and whitespace).
-  - Format picker: **Video** / **Audio**
-  - Quality dropdown (video only): Best / 2160p / 1440p / **1080p (default)** / 720p / 480p / 360p
-  - Audio format picker (audio only): mp3 (default) / m4a / opus — audio quality is always highest (`--audio-quality 0`), no quality dropdown
-  - **Download** button — disabled when the URL is empty, when yt-dlp/ffmpeg is missing, when a download is already running, or when the chosen cookie source can't be resolved.
-  - Progress bar + percentage + speed/ETA while downloading. The UI models the three download phases (downloading → **processing** [ffmpeg, no percentage] → complete); "Download complete" only appears after the merge/postprocessor finishes, and the download button + icon flip to show the state of the **queue** even when the popover is closed (e.g. a spinner/badge).
-  - **Playlist/channel guard:** if the pasted URL matches a YouTube playlist or channel, show a confirmation ("This matches N videos… Continue, with a limit of X?") before downloading, rather than silently queueing everything.
-  - **Cookie failure surfaced in the popover:** if the selected cookie source can't be read (missing profile, or that space isn't signed into the site), show the reason in the popover and keep Download disabled — do not only notify.
-  - Recent downloads list (last ~10) with "Reveal in Finder"
-  - Settings gear → popover/sheet: output folder, cookies source, default quality/format
-- Keyboard: ⌘↩ to download from the URL field.
+### 3.1 Bundled dependencies and user overrides
 
-### 2. Download manager (`DownloadManager.swift`)
+Penguin ships compatible, pinned builds of `yt-dlp` and `ffmpeg`/`ffprobe` inside the signed application bundle. A normal user should be able to install Penguin and start downloading without installing Homebrew, Python, or either dependency separately.
 
-- Serial queue (one active download at a time; queue the rest).
-- Spawns `yt-dlp` as a subprocess (`Process`), stdout/stderr captured.
-- Builds the command:
-  - Video: `yt-dlp -f "bv*[height<=1080]+ba/b" --merge-output-format mp4 --cookies <file> -o "<output>/%(title)s.%(ext)s" <url>`
-    - For "Best": no height cap (`-f "bv*+ba/b"`)
-    - For 2160p/1440p/1080p/720p/480p/360p: `-f "bv*[height<=<N>]+ba/b"`
-  - Audio: `yt-dlp -x --audio-format mp3 --audio-quality 0 --cookies <file> -o "<output>/%(title)s.%(ext)s" <url>`
-- Parses stdout for `[download]  NN.N%` progress → updates UI.
-- On completion: sends a macOS notification ("Download complete"), adds to recent downloads, reveals in Finder on click.
-- On failure: notification with the error; keeps the queue going.
-- Cancel button per active download.
+- Use the official standalone macOS release of yt-dlp where practical (the `yt-dlp_macos` executable is self-contained and avoids a separate Python runtime dependency).
+- Include an Apple Silicon-compatible FFmpeg build that provides both `ffmpeg` and `ffprobe`. Prefer a reproducible build from source or a well-maintained, trusted distribution whose provenance, build configuration, and license are understood. Do not download arbitrary binaries at runtime.
+- Pin dependency versions for each Penguin release and record their versions, source URLs, checksums, and relevant license/build information in the repository.
+- Place the executables in a deliberate app-bundle location such as `Contents/Helpers` or a dedicated resources directory. Resolve them using bundle APIs; never assume the current working directory or a source-tree-relative path.
+- Execute the bundled tools directly from the app bundle. Do not copy them into Application Support on first launch: keeping them in the signed bundle makes the app and its executable dependencies one release artifact and avoids a separate mutable-binary update mechanism.
+- Update bundled dependencies as part of a Penguin app release. Do not silently self-update executable code independently of the signed app.
 
-### 3. Cookie extraction (`CookieExtractor.swift` + `extract_cookies.py`)
+Penguin must also provide a manual escape hatch for users who want to use their own installations. In Settings, provide separate executable-path controls for:
 
-- Find yt-dlp (see Discovery → subprocess PATH).
-- Read the shebang line of the yt-dlp script → the Python interpreter; verify it can `import yt_dlp` (Homebrew's yt-dlp bundles its own Python, so it will).
-- Run that Python with the embedded `extract_cookies.py`, passing the Yab profile path. The helper:
-  - **macOS is special:** `yt_dlp.cookies.get_cookie_decryptor` ignores a `keyring` override on `darwin` and only forwards `browser_keyring_name`, so the native `keyring=` shortcut does **not** work here. The helper must wrap `_get_chromium_based_browser_settings` to preserve the Chromium config but **set `cfg['keyring_name'] = 'Yab'`**, then call `extract_cookies_from_browser('chromium', <absolute profile path>)`.
-  - Writes the resulting Netscape `cookies.txt` to a temp file with **0600** permissions and returns that path; the app passes `--cookies <file>` to yt-dlp.
-- Because the profile directory is a live/mutable target (see Discovery → Yab cookie profile), the helper must handle a missing/locked `Cookies` DB gracefully — surface a clear "couldn't read cookies from Yab" error rather than crashing.
-- Cookie extraction happens per-download (fresh cookies), not cached — avoids stale auth. (~1s.)
+- `yt-dlp`
+- `ffmpeg` (and, where needed, the corresponding `ffprobe` executable)
 
-### 4. Browser picker (cookies)
+Each control should support choosing a file through an open panel, displaying the active path and detected version, validating the selection, and resetting to **Automatic**. Do not require users to type paths, but allow direct text entry/paste as a convenience. Persist only the selected paths, not copies of the binaries.
 
-Settings gets a **"Cookies from"** dropdown with all yt-dlp-supported browsers:
-- **Yab** (default) — custom extraction path (above)
-- Chrome, Chromium, Brave, Edge, Opera, Vivaldi, Whale — yt-dlp's native `--cookies-from-browser <browser>` (handles the correct keychain item automatically)
-- Safari — yt-dlp native (`--cookies-from-browser safari`)
-- Firefox — yt-dlp native (`--cookies-from-browser firefox`)
-- **None** — no cookies at all (public videos / users without a browser)
-- **Manual cookies.txt** — user-supplied path (skips extraction)
+Resolution behavior:
 
-For Yab: custom extraction → `--cookies <file>`. For all other browsers: `--cookies-from-browser <browser>` directly. For manual: `--cookies <user-path>`. For None: no cookie flag.
+1. A valid explicit user override wins.
+2. In **Automatic** mode, use Penguin's bundled executable.
+3. If the bundled executable is unavailable or incompatible (for example, in a development build that omits it), search the current process `PATH` and sensible common locations, including `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, and other common user-managed install locations where practical.
+4. If no valid executable is found, show a clear dependency error with the relevant Settings control.
 
-### 5. Settings (`Settings.swift`)
+Resolve and retain absolute executable URLs after validation. Check that the selected file exists, is executable, and can report a compatible version/architecture. Show the active version and path. Revalidate after the path changes and when the app updates. Do not silently fall back from an explicitly configured path to a different executable: explain the invalid override and let the user reset to Automatic.
 
-- Output folder (default `~/Downloads`; also offer a **Documents** alias so users who don't want the Downloads TCC prompt can pick elsewhere).
-- Cookies source: Yab (default) / Chrome / Chromium / Brave / Edge / Opera / Vivaldi / Whale / Safari / Firefox / **None** / Manual path
-- Default video quality (last-used, else `1080p`) / default audio format (mp3)
-- Persisted in `UserDefaults`.
-- **Notification permission** is requested once at first launch (see Download manager).
+Use the resolved yt-dlp executable as `Process.executableURL`. **Do not use yt-dlp's `--exec` option to select the yt-dlp executable**: `--exec` runs a command after a download. Pass arguments as a structured argument array; never build a shell command string or invoke a shell to interpolate user input.
 
-### 6. Recent downloads (`RecentDownloads.swift`)
+When invoking yt-dlp, pass the resolved ffmpeg location using `--ffmpeg-location` with the binary or containing directory as appropriate. Ensure the selected `ffmpeg` and `ffprobe` belong to a compatible build and are treated as a pair when required.
 
-- JSON file in `~/Library/Application Support/Penguin/recent.json`.
-- Stores: title, path, format, timestamp.
-- On load, **drop entries whose file no longer exists** instead of showing broken links.
-- "Reveal in Finder" via `NSWorkspace.shared.activateFileViewerSelecting`.
+### 3.2 Setup flow
 
-### 7. Build & packaging — from source (`build.sh`)
+- On first launch, validate the bundled dependencies and show their versions in the dependency/settings area. Do not require a separate install wizard when the bundled tools are healthy.
+- If a user explicitly configures a custom path, validate it and explain any problem (missing file, non-executable file, incompatible architecture, failed version check, or missing `ffprobe`).
+- If the app bundle is incomplete or a bundled tool fails validation, offer troubleshooting and allow the user to select a custom executable. Do not silently run a remote shell installer or request administrator privileges.
+- Re-run validation after the user changes a path or after a Penguin update.
+- Downloads that do not require ffmpeg should not be blocked solely because ffmpeg is unavailable. Explain which features require it (for example, merging separate streams or audio extraction).
+- Homebrew-installed tools remain supported through automatic discovery or manual path selection, but Homebrew is optional and is never installed or managed by Penguin.
 
-- `swift build -c release` (arm64 / Apple Silicon).
-- Assemble `Penguin.app` (binary + `Info.plist` + embedded `Resources/extract_cookies.py`).
-- Ad-hoc sign for local use: `codesign --force --deep --sign - Penguin.app`.
-- Optional: `open Penguin.app` to launch.
-- No Xcode project needed — builds from the command line.
+## 4. Download behavior
 
-> Ad-hoc signing is fine for local/dev builds, **not** for a release you ship (see [Distribution & release](#distribution--release)). For a release you need a Developer ID signature + notarization so first launch isn't blocked by Gatekeeper.
+### 4.1 Input and validation
 
-## Distribution & release
+- Accept a single URL in the first MVP. Keep the internal model capable of multiple jobs, but do not imply that pasted multi-URL input is supported until implemented.
+- Trim surrounding whitespace and validate that the input is a supported URL with a scheme and host.
+- Handle malformed URLs, unsupported schemes, short links, redirects, and URLs containing query parameters without crashing.
+- Do not assume every URL is a single video. Use yt-dlp metadata probing to determine whether the URL resolves to a single item, playlist, channel, or another collection.
+- Pass the URL as one process argument. Never interpolate it into a shell command.
+- Local file paths are out of scope for the initial release.
 
-The primary path is a **prebuilt release** posted to GitHub (`github.com/pbrahmac/penguin`); building from source is optional.
+### 4.2 Playlist and channel policy
 
-### Prebuilt release (primary)
-- `build.sh` produces `Penguin.app`; `dist.sh` then:
-  1. **Sign with an Apple Developer ID** (`codesign --force --deep --sign "Penguin" Penguin.app`) and **notarize** (`xcrun notarytool submit …`) so macOS doesn't block first launch with "the developer cannot be verified." Ad-hoc signing is **not** acceptable here.
-  2. Pack as a **dmg** (or `.zip`) and post it as a dated GitHub Release asset; keep a "latest release" note pinned.
-- **Update flow:** the release page has a dated `.app.dmg` (with README instructions); Penguin can check for updates at launch and/or via a menu item ("Check for updates").
-- **First-run friction (macOS 26):** a non-sandboxed Penguin writing to `~/Downloads` may prompt to allow access to files in Downloads; document this as expected. If notarization fails on a user's machine, the release README includes the one-time `xattr -d com.apple.quarantine Penguin.app` workaround.
+Do not infer playlist or channel behavior from URL string patterns alone. Use yt-dlp's metadata/flat-playlist probing to determine what the URL represents.
 
-### Build from source (optional)
-- `build.sh`: `swift build -c release` + assemble `Penguin.app` (binary + `Info.plist` + `Resources/extract_cookies.py`).
-- `Info.plist`: `LSMinimumSystemVersion` = macOS 26, `LSUIElement = true` (hides the Dock icon, matching the README).
-- Ad-hoc sign for local use; document the quarantine workaround.
-- No Xcode project needed — builds from the command line.
+For the first release:
 
-## What is NOT in scope
+- Single videos proceed directly to format selection and download.
+- If the URL resolves to a playlist or channel/collection, show a confirmation step with the detected item count when available.
+- Do not begin an unbounded channel or collection download without explicit confirmation.
+- If the item count is unknown or the collection is potentially unbounded, require the user to choose a finite limit or cancel.
+- Make the meaning of any limit explicit (maximum number of entries, not a promise that every entry is available).
+- Handle private, unavailable, deleted, and region-restricted entries as per-entry failures where yt-dlp can continue; summarize partial success.
+- Do not silently convert a collection URL into an unexpectedly large download.
 
-- No login/sign-in flow (Yab handles that).
-- No video editing / format conversion beyond yt-dlp's defaults.
-- No auto-update of yt-dlp.
-- No multi-space cookie selection (only one profile exists in practice; can add later).
+If reliable probing cannot establish the collection size or type, present a cautious confirmation rather than assuming it is a single video.
 
-## Risks / notes
+### 4.3 Video formats and quality
 
-- **yt-dlp / ffmpeg missing**: the startup flow (see above) checks for both on launch and offers to install them via Homebrew. If the install fails or the user skips, the app shows the manual install commands and disables downloads.
-- **Keychain prompt**: `security find-generic-password` may prompt for the login keychain password on first run — that's expected and one-time.
-- **Cookies per download**: extraction is fast (~1s); running it per download keeps auth fresh.
-- **Swift Package + .app bundle**: slightly less polished than an Xcode project, but keeps the repo simple and buildable from the CLI.
-- **Yab not installed**: the app must still work for other browsers; Yab is only the default cookie source, not a hard dependency.
-- **GUI-app subprocess PATH (high risk)**: a menu-bar app is launched from Finder/DMG with the minimal PATH `/usr/bin:/bin:/usr/sbin:/sbin`, so Homebrew's `/opt/homebrew/bin/yt-dlp` and `/opt/homebrew/bin/ffmpeg` are **not** on the subprocess PATH. yt-dlp then spawns ffmpeg itself in its own subprocess, which inherits the broken PATH — so every merge/convert fails silently even after the startup check passes. Fix: spawn yt-dlp by absolute path with an extended environment PATH (and `--ffmpeg-location`).
-- **First-download TCC prompt (macOS 26)**: on macOS 26, a non-sandboxed app writing to `~/Downloads` may prompt to allow access to files in Downloads. Expect it and document it; the Settings "Documents" alias avoids it.
-- **GUI-app `sudo`**: installing Homebrew from the app needs `sudo`, but a GUI app usually has no TTY and no cached admin credential, so `sudo` may fail with "a terminal is required to run the sudo command." The install flow must fall back to showing the manual command.
-- **Notification permission**: request `UNUserNotificationCenter` authorization once at first launch, not lazily on the first completion (otherwise the first download errors on a denied prompt).
-- **Keychain consent lost on rebuild**: an ad-hoc-signed app (`codesign -`) has no stable identity, so macOS re-prompts for the Yab keychain password on every rebuild. For a release, sign with a **stable self-signed / Developer ID certificate** so the one-time consent persists.
-- **Cookies ≠ sign-in**: extracted cookies may not contain a session for the target site (e.g. the chosen Yab space isn't signed into YouTube), so the download fails with a cryptic 403. Surface "not signed into this site in your browser" as a first-class error and show cookie failures in the popover (which is often closed).
-- **Yab profile is transient**: the `space-<id>` Chromium directory is owned by a running Chromium process and can be recreated/renamed at any time; verify the `Cookies` file exists at use time and fail gracefully if not.
-- **Static-binary yt-dlp**: a yt-dlp built as a single binary (no shebang) has no Python interpreter to follow, so the custom Yab extraction can't run — fall back to native `--cookies-from-browser` browsers / Manual / None, or ask the user to install the Python version of yt-dlp to unlock Yab.
-- **Extractor breakage over time**: YouTube sites break frequently and nothing auto-updates yt-dlp; show the yt-dlp version and nudge users to `brew upgrade yt-dlp` rather than silently shipping a broken extractor.
+Offer a small set of understandable choices (for example: Best available, 1080p, 720p, and lower resolutions where useful) rather than exposing raw format syntax in the primary UI.
 
-## Build order
+Construct and test format selectors so a requested maximum height is respected by **every** fallback branch. A selector such as:
 
-1. `Package.swift` + `App.swift` (menu bar icon, empty popover) — verify it launches.
-2. `DependencyCheck.swift` — read-only check for yt-dlp/ffmpeg + setup popover (Install/Skip buttons).
-3. `Installer.swift` — Homebrew install flow (official installer with `NONINTERACTIVE=1`, then `brew install yt-dlp ffmpeg`), streamed output, re-check on completion.
-4. `CookieExtractor.swift` + `extract_cookies.py` — verify cookies.txt generation.
-5. `DownloadManager.swift` — spawn yt-dlp, parse progress, notifications.
-6. `MenuBarContent.swift` — full UI (URL field, format, quality dropdown, progress, recent list).
-7. `Settings.swift` + `RecentDownloads.swift` — persistence.
-8. `build.sh` + `Info.plist` (LSUIElement=true, min macOS 26) + `dist.sh`.
+```text
+bv*[height<=1080]+ba/b
+```
 
-## Testing & acceptance
+is not sufficient for a strict 1080p maximum because the final `/b` fallback can select a higher-resolution combined format. Use a constrained fallback, such as:
 
-Verify each component against a real macOS 26/arm64 device:
+```text
+bv*[height<=1080]+ba/b[height<=1080]
+```
 
-- **Build:** `swift build -c release` produces a launchable `Penguin.app`.
-- **Fresh machine (nothing installed):** first launch shows the setup popover; "Install dependencies" runs the non-interactive Homebrew install + `brew install yt-dlp ffmpeg`; re-check enables Download. Test with Yab present *and* absent.
-- **Public download (no cookies):** a public video downloads fully → "Download complete" notification, recent list, Finder reveal. Confirms the **None** cookies path.
-- **Authed download (cookies):** a site requiring cookies downloads **only** when signed in in the chosen Yab space → confirms the `keyring_name='Yab'` → "Yab Safe Storage" path and per-space selection.
-- **Merge/ffmpeg:** a two-part video downloads, merges, and produces one playable `.mp4` → confirms the merge phase, the fixture subprocess PATH, and completion detection.
-- **Settings:** change output folder + cookies source + default quality; confirm persistence across relaunch.
-- **Resilience:** cancel mid-download deletes the `.part` file; missing output folder / missing browser surface clear errors in the popover.
-- **Release:** the signed + notarized app opens on first launch **without** the Gatekeeper "cannot be opened" dialog.
+and verify behavior against representative extractor metadata, including cases where no matching format exists. If no format satisfies the requested cap, show a clear failure or offer an explicit “Best available” choice; do not silently exceed the selected maximum.
+
+For Best available, allow yt-dlp to choose the best compatible format. Use `--merge-output-format mp4` only as a merge preference. It does not guarantee every source can be converted losslessly or that every download will be MP4. Do not rename a file to `.mp4` unless the resulting container is actually MP4. Surface the actual final extension/container.
+
+### 4.4 Audio mode
+
+- Use yt-dlp's audio extraction options and ffmpeg for conversion.
+- Offer a small set of common output formats/quality settings.
+- Explain that conversion requires ffmpeg.
+- Do not promise a particular codec/quality when the source does not contain it; distinguish source quality from conversion bitrate.
+- Verify the resulting file and extension before reporting success.
+
+### 4.5 Output location and naming
+
+- Provide a configurable destination folder; choose a sensible default such as the user's Downloads folder.
+- Ensure the destination exists and is writable before starting.
+- Avoid overwriting existing files. Use a predictable template that includes the media ID where possible, for example `%(title)s [%(id)s].%(ext)s`.
+- Use yt-dlp's actual output path/after-move information rather than reconstructing the final path from the title.
+- Handle invalid filename characters, duplicate names, disk-full conditions, permission errors, and disconnected/removable destination volumes.
+- Remove or report incomplete `.part` files according to a deliberate cleanup policy. Never delete unrelated user files.
+- Show an “Open in Finder” action only when the final file exists.
+
+## 5. Cookies and authentication
+
+### 5.1 Default behavior
+
+The default cookie mode is **None**. Public downloads must work without Yab, a browser profile, or a cookie file.
+
+Cookie support is optional and only used when the user chooses it or configures it. Explain that cookies represent the user's authenticated browser session and should only be used for content they are authorized to access.
+
+### 5.2 Supported cookie modes
+
+Implement in this order:
+
+1. **None** — no cookie arguments.
+2. **Manual cookie file** — user selects a Netscape-format cookies file through a file picker. Validate readability and format as far as practical; let the user replace or clear the file.
+3. **Native browser extraction** — use yt-dlp's supported `--cookies-from-browser` option for supported browsers. Present only browsers yt-dlp actually supports on the bundled/current version; do not claim that every browser is supported.
+4. **Yab** — optional integration through the Python helper for users who use Yab.
+
+Yab must not be a prerequisite for first-run use or ordinary public downloads.
+
+### 5.3 Yab helper
+
+- Keep Yab integration isolated behind `CookieManager`.
+- Package the helper as a SwiftPM resource and resolve it from the app bundle.
+- Invoke Python with a resolved executable and argument array, not a shell command string.
+- Treat yt-dlp's private/internal browser-settings APIs (including `_get_chromium_based_browser_settings`, if still required) as unstable implementation details. Isolate the dependency, document the supported yt-dlp version range, and add compatibility tests against the minimum supported and current versions.
+- Detect missing Yab, Python, unsupported versions, inaccessible profiles, locked keychains, and unavailable browser spaces as distinct setup errors.
+- Do not assume a browser session exists or can be validated before contacting the target site. A successful cookie extraction only proves that extraction succeeded; it does not prove the target website will accept the session.
+- Separate pre-download cookie extraction errors from authentication/authorization failures reported by yt-dlp during a download.
+- For the initial release, support one explicitly selected/default Yab space only. Multi-space selection and management are deferred; do not describe them as required MVP functionality.
+
+### 5.4 Cookie security and lifecycle
+
+- Never log cookie contents, authentication headers, or secrets.
+- If a temporary cookie file is required, create a unique file with owner-only permissions (`0600`) in an appropriate temporary location.
+- Delete temporary cookie files after success, failure, and cancellation. Also perform cautious cleanup of Penguin-owned abandoned temporary files at startup.
+- Do not persist extracted cookies in preferences, history, crash reports, or diagnostic logs.
+- Keep manual cookie-file paths as user preferences only; never copy the file into the app's data directory unless the user explicitly asks.
+- Explain that cookies can expire or be revoked and that the user may need to sign in again in their browser.
+
+## 6. Download process and state management
+
+### 6.1 Process execution
+
+Use `Process` with:
+
+- `executableURL` set to the absolute yt-dlp executable URL.
+- `arguments` as an array of individual arguments.
+- An explicitly constructed environment that includes the required executable paths.
+- Separate stdout and stderr pipes.
+- Concurrent draining of both pipes to avoid deadlocks when either pipe fills.
+- A lifecycle owner that retains the process and pipe readers until termination.
+
+Do not launch through `/bin/sh`, `zsh`, or `bash`. Do not concatenate arguments into a shell string.
+
+### 6.2 Progress reporting
+
+Do not rely exclusively on matching a human-readable `[download] NN.N%` line. yt-dlp output can change, and progress output is not guaranteed to have one fixed format.
+
+- Use `--newline` and a deliberate `--progress-template` for machine-oriented progress records.
+- Parse progress separately from informational messages and errors.
+- Treat progress as optional: some extractors, metadata probes, post-processing steps, or live streams may not provide a normal percentage.
+- Represent unknown progress honestly (indeterminate state) rather than showing a fabricated percentage.
+- Parse and display speed, ETA, and downloaded/total size only when available.
+- Track post-processing separately from byte transfer so the UI does not appear stuck at 100%.
+
+### 6.3 State model
+
+Model each job with an explicit state, such as:
+
+- `queued`
+- `probing`
+- `downloading`
+- `processing`
+- `completed`
+- `failed`
+- `cancelling`
+- `cancelled`
+
+Keep process state, progress, final output URL, timestamps, and a sanitized user-facing error on the job. Use stable job IDs. Ensure state transitions are serialized and cannot accidentally mark a cancelled or failed job as completed.
+
+### 6.4 Queue behavior
+
+- Run one download process at a time in the initial release.
+- Users can add jobs while another job is running. The active download must not disable submission of the next job.
+- Display the active job and queued jobs separately or in a clearly ordered list.
+- Support removing a queued job and cancelling the active job.
+- A failed job must not prevent the next queued job from starting.
+- Define what happens when the app quits: do not imply background continuation if the process is terminated. On next launch, mark interrupted jobs appropriately; do not automatically retry without user consent.
+- Closing the menu-bar popover must not cancel the active process.
+- Cancellation must terminate the yt-dlp process and any child process group used for ffmpeg/post-processing, then clean up Penguin-owned temporary cookie files.
+- Do not start a second process while the prior process is still terminating.
+
+### 6.5 History
+
+Persist a bounded recent-download history containing only necessary metadata, such as title, source host, final path, media ID, mode, completion date, and outcome.
+
+- Do not persist cookies, raw command lines containing secrets, or full diagnostic output.
+- Handle deleted/moved files gracefully.
+- Provide clear-history behavior and a reasonable retention limit.
+- History must not be presented as a media library or imply that files remain available.
+
+## 7. User interface
+
+### 7.1 Main menu-bar experience
+
+Use a compact hierarchy:
+
+1. URL entry and primary download action.
+2. Current download with progress/status and cancel action.
+3. Queue with queued-job count and remove actions.
+4. Recent downloads.
+5. Settings/help entry points.
+
+Allow submission of another URL while a job is running. Keep the menu-bar item and popover useful when there is no active job, when a job is queued, and when a job fails.
+
+### 7.2 Visual design
+
+- Follow macOS 26 conventions and use Liquid Glass selectively for controls and interactive surfaces.
+- Let content remain the visual focus; avoid glass panels behind every section.
+- Respect light/dark appearance, Reduce Transparency, and other relevant accessibility settings.
+- Ensure contrast and legibility over translucent backgrounds.
+- Use native controls, standard menu behavior, keyboard navigation, VoiceOver labels, and sensible focus order.
+- Avoid relying on color alone to communicate state.
+- Provide clear empty, loading, success, failure, and indeterminate-progress states.
+
+### 7.3 Notifications
+
+- Request notification permission contextually, when the user enables notifications or when a completion notification is first useful.
+- If permission is denied, downloads must continue normally and the in-app status remains authoritative.
+- Notify on completion/failure only when appropriate; avoid noisy notifications for every playlist entry.
+- Do not claim a notification was delivered if the system denied permission.
+
+### 7.4 Settings
+
+Include settings for:
+
+- Download destination.
+- Video/audio defaults and quality.
+- Cookie mode and its associated configuration.
+- Optional completion notifications.
+- yt-dlp and ffmpeg executable paths, versions, and re-detection.
+- Yab integration status when selected.
+
+## 8. Errors, diagnostics, and resilience
+
+Map common failures to actionable, non-technical messages while retaining useful technical detail for troubleshooting.
+
+At minimum, distinguish:
+
+- Invalid or unsupported URL.
+- Missing yt-dlp or ffmpeg.
+- Executable not runnable or incompatible version.
+- Metadata/probe failure.
+- No format matching the selected quality.
+- Network interruption, rate limiting, and remote server errors.
+- Cookie extraction failure.
+- Website authentication/session rejection.
+- Private, unavailable, deleted, or restricted media.
+- Disk full, destination unavailable, and permission denied.
+- ffmpeg merge/conversion failure.
+- Cancellation and unexpected process termination.
+
+Show a concise explanation and a useful next step where possible. Provide an optional diagnostics view or export with bounded, rotating logs. Sanitize URLs where they may contain tokens, and never include cookie contents, authentication headers, or secrets. Do not automatically retry errors that could repeat a large download or trigger rate limits; any retry action should be explicit.
+
+## 9. Build, signing, and distribution
+
+### 9.1 App assembly
+
+`build.sh` should:
+
+- Build the release configuration for `arm64` with the macOS 26 deployment target.
+- Assemble a correctly structured `.app` bundle.
+- Include required SwiftPM resources, app icon, `Info.plist`, and helper scripts.
+- Set bundle identifier, version, build number, minimum system version, and appropriate privacy usage strings if any are needed.
+- Verify the app bundle contains the expected executable and resources.
+
+### 9.2 Signing and notarization
+
+The bundled command-line tools are executable nested code and must be included in the release signing/notarization process.
+
+- Sign the bundled `yt-dlp`, `ffmpeg`, `ffprobe`, and any other executable helpers with the appropriate Developer ID identity and hardened-runtime settings where applicable.
+- Sign nested code deliberately from the inside out, then sign the containing app. Do not use `codesign --deep` as the signing strategy.
+- Keep the bundled executables inside the signed app bundle and execute them from there. Avoid modifying the bundle after signing or copying unsigned replacement binaries into it.
+- Verify each helper's signature and architecture as part of the release build, then verify the final app's signature and notarization status.
+- Include the required third-party license notices and comply with the exact FFmpeg build's license obligations. FFmpeg's licensing depends on the enabled components and build configuration; document the actual configuration rather than assuming every build has the same license.
+- If dependencies are ever downloaded or updated independently after installation, treat that as a separate security-sensitive update system: verify trusted provenance and cryptographic integrity before execution, and design signing/notarization and license compliance for those update artifacts. This is out of scope for the initial release.
+
+For public distribution:
+
+- Sign with a **Developer ID Application** certificate.
+- Enable Hardened Runtime and use a secure timestamp.
+- Sign nested code deliberately in the correct order. Do not use `codesign --deep` as the signing strategy; identify and sign nested executable code/resources explicitly.
+- Notarize the distributable with Apple's notary service, wait for acceptance, and staple the ticket where applicable.
+- Verify signatures and notarization status on the final artifact.
+- Test the downloaded artifact on a clean macOS 26 Apple Silicon machine, including Gatekeeper launch behavior.
+- Do not tell users to disable Gatekeeper or remove quarantine as the normal installation path.
+
+For local development, ad-hoc signing may be used where appropriate, but clearly distinguish development builds from release builds.
+
+## 10. Testing strategy
+
+Use unit tests for deterministic logic and integration tests with a fake yt-dlp executable. Avoid requiring real websites or personal browser profiles for the normal test suite.
+
+### Unit tests
+
+- URL normalization and validation.
+- Format-selector generation, including strict maximum-height fallbacks.
+- Argument construction and correct use of `Process.executableURL`.
+- Executable discovery across PATH and common install locations.
+- Progress-template parsing, missing fields, malformed lines, and indeterminate progress.
+- Job state transitions and queue ordering.
+- Final output path handling and collision-safe templates.
+- Error classification and log redaction.
+- Cookie temporary-file permissions and cleanup.
+
+### Integration and manual tests
+
+- Public single-video download with cookie mode set to None.
+- Manual cookie file selection, replacement, clearing, malformed file, and unreadable file.
+- Native browser extraction where supported.
+- Yab missing, Python missing, keychain locked, profile unavailable, and incompatible yt-dlp internal API.
+- Expired/rejected cookies versus cookie-extraction failure.
+- Single video, playlist, channel/collection, unknown item count, and finite item limit.
+- Multiple formats, no matching quality, and actual output container/extension.
+- Audio extraction with and without ffmpeg.
+- Network interruption, rate limiting, remote errors, and partial playlist failure.
+- Cancel active job, remove queued job, close popover during download, and quit/relaunch during download.
+- Disk full, permission denied, destination folder removed, and removable volume disconnected.
+- ffmpeg failure and post-processing delay.
+- Notifications allowed and denied.
+- Light/dark appearance, Liquid Glass surfaces, Reduce Transparency, VoiceOver, and keyboard navigation.
+- Signed/notarized release installed on a clean supported Mac.
+
+## 11. Implementation phases
+
+### Phase 1 — Foundation and bundled dependencies
+
+- Create the Swift package and app bundle build script.
+- Set macOS 26.0 deployment target and `arm64` architecture.
+- Establish the menu-bar UI and app lifecycle.
+- Define job, settings, and history models.
+- Add pinned yt-dlp and FFmpeg/ffprobe binaries to the app bundle and validate them at runtime.
+- Implement automatic bundled-tool selection, fallback discovery, and separate user-configurable executable overrides.
+- Sign nested helper executables as part of release assembly.
+
+**Exit criteria:** the app launches as a menu-bar app on macOS 26; bundled dependency status is accurate and actionable; custom executable paths can be selected, validated, and reset to Automatic.
+
+### Phase 2 — Basic download vertical slice
+
+- Implement one URL, cookie mode None, Best available video.
+- Launch yt-dlp using `Process.executableURL` and argument arrays.
+- Drain stdout/stderr concurrently.
+- Report progress and post-processing state.
+- Verify final output path and file existence.
+- Surface useful errors.
+
+**Exit criteria:** a public single-video download completes reliably without Yab or cookies.
+
+### Phase 3 — Queue and history
+
+- Allow enqueueing while a job is active.
+- Add serial queue processing, remove queued job, and cancel active job.
+- Ensure popover closure does not affect work.
+- Persist bounded history and recover interrupted jobs on relaunch.
+
+**Exit criteria:** a failed/cancelled job does not corrupt the queue or block subsequent jobs.
+
+### Phase 4 — Format and audio controls
+
+- Add quality presets with tested strict height limits.
+- Add audio extraction and output format choices.
+- Add ffmpeg validation and truthful output-container reporting.
+- Add destination selection and collision-safe naming.
+
+**Exit criteria:** selected constraints are respected, and the app reports the actual output file correctly.
+
+### Phase 5 — Cookie support
+
+- Add manual cookie-file support.
+- Add supported native browser extraction.
+- Add optional Yab integration with one selected/default space.
+- Add secure temporary-file lifecycle and error separation.
+
+**Exit criteria:** public downloads work with no cookies; each cookie mode fails safely and explains its own setup/authentication errors.
+
+### Phase 6 — Collection handling and polish
+
+- Add metadata-based playlist/channel detection and explicit confirmation.
+- Add finite item limits and partial-failure summaries.
+- Complete Liquid Glass design, accessibility, settings, and notifications.
+- Add diagnostics and resilience testing.
+
+**Exit criteria:** collection URLs cannot accidentally trigger unbounded downloads; primary UI states are understandable and accessible.
+
+### Phase 7 — Release engineering
+
+- Finalize README, versioning, app icon, and release packaging.
+- Implement Developer ID signing, Hardened Runtime, notarization, and stapling.
+- Test the downloaded release on a clean Mac.
+
+**Exit criteria:** a signed, notarized Apple Silicon release launches normally under Gatekeeper on macOS 26 or later.
+
+## 12. Release acceptance checklist
+
+- [ ] macOS 26.0+ and Apple Silicon requirements are explicit.
+- [ ] Public single-video downloads work with cookie mode None.
+- [ ] yt-dlp is launched through its absolute executable URL; `--exec` is not misused.
+- [ ] Bundled yt-dlp and ffmpeg/ffprobe are signed, version-pinned, and validated.
+- [ ] Settings provides separate manual path overrides for yt-dlp and ffmpeg/ffprobe, with an Automatic reset.
+- [ ] ffmpeg is discovered and passed using `--ffmpeg-location`.
+- [ ] Dependency setup works without Homebrew or a separately installed Python runtime.
+- [ ] Homebrew-installed tools remain usable through discovery or manual path overrides; Penguin never installs Homebrew.
+- [ ] Queue accepts new jobs while a download is running.
+- [ ] Active cancellation, queued removal, popover closure, and app quit have defined behavior.
+- [ ] Progress parsing handles missing/unknown progress and post-processing.
+- [ ] Strict quality caps apply to all selector fallback branches.
+- [ ] Output extension/container and final path are verified, not guessed.
+- [ ] Playlist/channel downloads require explicit confirmation and finite limits where needed.
+- [ ] Cookie modes are optional; secrets are never logged or persisted.
+- [ ] Yab is optional, single-space for MVP, and isolated from unstable yt-dlp internals.
+- [ ] Errors are actionable and diagnostics are sanitized.
+- [ ] Tests cover core state, process, format, cookie, and filesystem failure paths.
+- [ ] Liquid Glass use is selective, legible, and accessible.
