@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Penguin</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.penguin.Penguin</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Penguin</string>
+	<key>CFBundleDisplayName</key>
+	<string>Penguin</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Penguin contributors. AGPL-3.0-or-later.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Penguin saves downloads to the folder you choose, usually Downloads.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Penguin saves downloads to the folder you choose, which may be on the Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Penguin saves downloads to the folder you choose, which may be in Documents.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Penguin can save downloads to an external drive you choose.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Penguin can save downloads to a network volume you choose.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<false/>
+	</dict>
+</dict>
+</plist>

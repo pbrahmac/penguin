@@ -1,0 +1,547 @@
+import AppKit
+import Observation
+import PenguinCore
+import ServiceManagement
+import SwiftUI
+import UserNotifications
+
+/// The UI-facing projection of `DownloadManager`. The manager remains the single
+/// source of truth; this object only mirrors snapshots and funnels user actions.
+@MainActor
+@Observable
+final class AppState {
+    static let shared = AppState()
+
+    var snapshot: ManagerSnapshot
+    var isReady = false
+    var urlText = ""
+    var inlineError: String?
+    var notice: String?
+    var clipboardSuggestion: String?
+    var yabSpaces: [YabSpace] = []
+    var notificationsAuthorized = false
+    var notificationsDenied = false
+    var launchAtLoginError: String?
+
+    @ObservationIgnored var manager: DownloadManager?
+    @ObservationIgnored private var eventTask: Task<Void, Never>?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+
+    init() {
+        snapshot = ManagerSnapshot(
+            jobs: [],
+            activeJobID: nil,
+            history: [],
+            settings: PenguinCore.Settings(),
+            dependencies: .empty
+        )
+        Task { await open() }
+    }
+
+    // MARK: - Derived state
+
+    var jobs: [Job] { snapshot.jobs }
+    var settings: PenguinCore.Settings { snapshot.settings }
+    var dependencies: DependencyStatus { snapshot.dependencies }
+    var history: [HistoryEntry] { snapshot.history }
+    var activeJob: Job? { snapshot.activeJob }
+
+    var hasActiveWork: Bool {
+        jobs.contains { $0.state.isActive }
+    }
+
+    var queuedTopLevel: [Job] {
+        jobs.filter {
+            $0.parentID == nil &&
+            !$0.state.isTerminal &&
+            $0.state != .awaitingConfirmation &&
+            $0.id != snapshot.activeJobID
+        }
+        .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    var pendingJob: Job? {
+        jobs
+            .filter { $0.state == .awaitingConfirmation && $0.parentID == nil }
+            .sorted { $0.createdAt > $1.createdAt }
+            .first
+    }
+
+    var recentFailures: [Job] {
+        jobs
+            .filter { $0.parentID == nil && ($0.state == .failed || $0.state == .interrupted) }
+            .sorted { ($0.finishedAt ?? $0.updatedAt) > ($1.finishedAt ?? $1.updatedAt) }
+            .prefix(2)
+            .map { $0 }
+    }
+
+    var menuBarSymbol: String {
+        if jobs.contains(where: { $0.state == .failed }) && !hasActiveWork {
+            return "exclamationmark.triangle"
+        }
+        if let active = activeJob {
+            switch active.state {
+            case .probing: return "magnifyingglass"
+            case .downloading, .processing: return "arrow.down.circle"
+            default: break
+            }
+        }
+        if jobs.contains(where: { $0.state == .queued }) { return "clock" }
+        return "bird"
+    }
+
+    var menuBarAccessibilityLabel: String {
+        if let active = activeJob {
+            return "Penguin, \(active.state.title)"
+        }
+        if jobs.contains(where: { $0.state == .failed }) { return "Penguin, attention needed" }
+        if jobs.contains(where: { $0.state == .queued }) { return "Penguin, downloads queued" }
+        return "Penguin"
+    }
+
+    var ytDlpStatus: ToolStatus { dependencies.status(.ytDlp) }
+
+    // MARK: - Opening
+
+    private func open() async {
+        let paths = PenguinPaths.standard()
+        let tools = ToolsLocator.resolve()
+        let manager = await DownloadManager.open(paths: paths, toolsDirectory: tools)
+        self.manager = manager
+        snapshot = await manager.snapshot()
+        isReady = true
+        observe(manager)
+        await NotificationService.shared.refreshAuthorization()
+        notificationsAuthorized = NotificationService.shared.isAuthorized
+        notificationsDenied = NotificationService.shared.isDenied
+        refreshLaunchAtLogin()
+        refreshClipboardSuggestion()
+        loadYabSpaces()
+    }
+
+    private func observe(_ manager: DownloadManager) {
+        eventTask?.cancel()
+        eventTask = Task { [weak self] in
+            for await event in manager.events {
+                guard let self else { return }
+                switch event {
+                case .snapshot(let value):
+                    self.snapshot = value
+                case .progress(let jobID, let progress):
+                    if let index = self.snapshot.jobs.firstIndex(where: { $0.id == jobID }) {
+                        self.snapshot.jobs[index].progress = progress
+                        if self.snapshot.jobs[index].state == .downloading && progress.stage == .postprocessing {
+                            self.snapshot.jobs[index].state = .processing
+                        }
+                    }
+                case .finished(let finished):
+                    self.handleFinished(finished)
+                case .notice(let message):
+                    self.showNotice(message)
+                }
+            }
+        }
+    }
+
+    private func handleFinished(_ finished: FinishedJob) {
+        guard finished.outcome == .completed || finished.outcome == .completedWithFailures else { return }
+        guard settings.notificationsEnabled, notificationsAuthorized else { return }
+        let body: String
+        if finished.isCollection {
+            body = finished.failedItems > 0
+                ? "\(finished.completedItems) of \(finished.completedItems + finished.failedItems) items downloaded."
+                : "All \(finished.completedItems) items downloaded."
+        } else {
+            body = "Saved to \(settings.destinationURL.lastPathComponent)."
+        }
+        NotificationService.shared.notify(title: finished.title, body: body)
+    }
+
+    // MARK: - Input actions
+
+    func submitURL() {
+        let raw = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        inlineError = nil
+        urlText = ""
+        Task {
+            do {
+                _ = try await manager?.enqueue(
+                    url: raw,
+                    mode: settings.mediaMode,
+                    preset: settings.videoPreset,
+                    maxHeight: settings.maxHeight,
+                    audioFormat: settings.audioFormat
+                )
+            } catch let error as ManagerError {
+                inlineError = error.message
+            } catch {
+                inlineError = error.localizedDescription
+            }
+        }
+    }
+
+    func pasteFromClipboard() {
+        guard let raw = NSPasteboard.general.string(forType: .string) else { return }
+        if URLValidation.isValid(raw) {
+            urlText = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            inlineError = nil
+        } else {
+            inlineError = URLValidation.Failure.malformed.message
+        }
+    }
+
+    func useClipboardSuggestion() {
+        guard let suggestion = clipboardSuggestion else { return }
+        urlText = suggestion
+        clipboardSuggestion = nil
+    }
+
+    func refreshClipboardSuggestion() {
+        guard settings.clipboardSuggestion else {
+            clipboardSuggestion = nil
+            return
+        }
+        guard let raw = NSPasteboard.general.string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              URLValidation.isValid(raw),
+              raw != urlText else {
+            clipboardSuggestion = nil
+            return
+        }
+        clipboardSuggestion = raw
+    }
+
+    // MARK: - Job actions
+
+    func confirmPending(collectionLimit: Int? = nil) {
+        guard let job = pendingJob else { return }
+        Task { await manager?.confirm(jobID: job.id, collectionLimit: collectionLimit) }
+    }
+
+    func confirmPreview() {
+        guard let job = pendingJob else { return }
+        Task { await manager?.confirm(jobID: job.id) }
+    }
+
+    func updatePending(
+        mode: MediaMode? = nil,
+        preset: VideoPreset? = nil,
+        maxHeight: Int? = nil,
+        audioFormat: AudioFormat? = nil
+    ) {
+        guard let job = pendingJob else { return }
+        Task {
+            await manager?.updateOptions(
+                jobID: job.id,
+                mode: mode,
+                preset: preset,
+                maxHeight: maxHeight,
+                audioFormat: audioFormat
+            )
+        }
+    }
+
+    func cancel(_ job: Job) {
+        Task {
+            if job.kind == .collection {
+                await manager?.cancelCollection(jobID: job.id)
+            } else {
+                await manager?.cancel(jobID: job.id)
+            }
+        }
+    }
+
+    func remove(_ job: Job) {
+        Task { await manager?.remove(jobID: job.id) }
+    }
+
+    func retry(_ job: Job) {
+        Task { await manager?.retry(jobID: job.id) }
+    }
+
+    func clearFinished() {
+        Task { await manager?.clearFinished() }
+    }
+
+    func expandPlaylist(job: Job, limit: Int = 10) {
+        Task { _ = await manager?.expandPlaylist(jobID: job.id, limit: limit) }
+    }
+
+    func clearHistory() {
+        Task { await manager?.clearHistory() }
+    }
+
+    func removeHistory(_ entry: HistoryEntry) {
+        Task { await manager?.removeHistory(id: entry.id) }
+    }
+
+    func probeResult(for jobID: UUID) async -> ProbeResult? {
+        await manager?.probeResult(for: jobID)
+    }
+
+    func duplicateMatch(for jobID: UUID) -> HistoryEntry? {
+        snapshot.duplicateMatches[jobID]
+    }
+
+    func diskCheck(for jobID: UUID) -> DiskSpaceCheck? {
+        snapshot.diskChecks[jobID]
+    }
+
+    // MARK: - Settings
+
+    func mutateSettings(_ mutation: (inout PenguinCore.Settings) -> Void) {
+        var updated = snapshot.settings
+        mutation(&updated)
+        snapshot.settings = updated
+        Task { await manager?.setSettings(updated) }
+    }
+
+    func chooseDestinationFolder() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose where Penguin saves downloads."
+        if panel.runModal() == .OK, let url = panel.url {
+            mutateSettings { $0.destinationFolder = url.path }
+        }
+    }
+
+    func chooseCookieFile() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.plainText, .data]
+        panel.prompt = "Use File"
+        panel.message = "Choose a Netscape-format cookies file."
+        if panel.runModal() == .OK, let url = panel.url {
+            mutateSettings {
+                $0.manualCookieFile = url.path
+                $0.cookieMode = .manualFile
+            }
+        }
+    }
+
+    func setNotificationPreference(_ enabled: Bool) {
+        mutateSettings { $0.notificationsEnabled = enabled }
+        guard enabled else { return }
+        Task {
+            let granted = await NotificationService.shared.requestAuthorization()
+            notificationsAuthorized = NotificationService.shared.isAuthorized
+            notificationsDenied = NotificationService.shared.isDenied
+            if !granted {
+                notificationsAuthorized = false
+                showNotice("Notifications aren’t allowed for Penguin. Downloads still work; status stays in the menu bar.")
+            }
+        }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
+        Task {
+            do {
+                try LaunchAtLogin.set(enabled)
+                mutateSettings { $0.launchAtLogin = enabled }
+            } catch {
+                launchAtLoginError = error.localizedDescription
+                mutateSettings { $0.launchAtLogin = !enabled }
+            }
+        }
+    }
+
+    func refreshLaunchAtLogin() {
+        let enabled = LaunchAtLogin.isEnabled
+        if snapshot.settings.launchAtLogin != enabled {
+            snapshot.settings.launchAtLogin = enabled
+        }
+    }
+
+    func recheckTools() {
+        Task { await manager?.refreshDependencies() }
+    }
+
+    func chooseTool(_ kind: ToolKind) {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose an Apple Silicon build of \(kind.title)."
+        panel.prompt = "Use Executable"
+        if panel.runModal() == .OK, let url = panel.url {
+            mutateSettings { settings in
+                switch kind {
+                case .ytDlp: settings.toolOverrides.ytDlp = url.path
+                case .ffmpeg: settings.toolOverrides.ffmpeg = url.path
+                case .ffprobe: settings.toolOverrides.ffprobe = url.path
+                case .jsRuntime: settings.toolOverrides.jsRuntime = url.path
+                }
+            }
+            recheckTools()
+        }
+    }
+
+    func resetTool(_ kind: ToolKind) {
+        mutateSettings { settings in
+            switch kind {
+            case .ytDlp: settings.toolOverrides.ytDlp = nil
+            case .ffmpeg: settings.toolOverrides.ffmpeg = nil
+            case .ffprobe: settings.toolOverrides.ffprobe = nil
+            case .jsRuntime: settings.toolOverrides.jsRuntime = nil
+            }
+        }
+        recheckTools()
+    }
+
+    func loadYabSpaces() {
+        Task { yabSpaces = await manager?.yabSpaces() ?? [] }
+    }
+
+    // MARK: - Files and diagnostics
+
+    func reveal(_ job: Job) {
+        if let path = job.outputPath {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        } else {
+            NSWorkspace.shared.open(settings.destinationURL)
+        }
+    }
+
+    func revealHistory(_ entry: HistoryEntry) {
+        if let path = entry.outputPath, FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        } else {
+            NSWorkspace.shared.open(settings.destinationURL)
+        }
+    }
+
+    func openDestination() {
+        NSWorkspace.shared.open(settings.destinationURL)
+    }
+
+    func exportDiagnostics() {
+        NSApp.activate(ignoringOtherApps: true)
+        let recorder = DiagnosticsRecorder(paths: .standard())
+        let text = recorder.exportBundle(tools: dependencies, settings: settings)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Penguin Diagnostics.txt"
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try Data(text.utf8).write(to: url)
+            } catch {
+                showNotice("The diagnostics file couldn’t be saved.")
+            }
+        }
+    }
+
+    func revealLogs() {
+        NSWorkspace.shared.open(PenguinPaths.standard().logsDirectory)
+    }
+
+    func clearNotices() {
+        notice = nil
+        inlineError = nil
+    }
+
+    private func showNotice(_ message: String) {
+        notice = message
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            if self?.notice == message {
+                self?.notice = nil
+            }
+        }
+    }
+
+    // MARK: - Windows
+
+    func showSettings() {
+        SettingsWindowController.shared.show(state: self)
+    }
+
+    func showHistory() {
+        HistoryWindowController.shared.show(state: self)
+    }
+
+    func showAbout() {
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Penguin",
+            .applicationVersion: AppInfo.version,
+            .version: AppInfo.buildNumber,
+            .credits: NSAttributedString(
+                string: "A native menu-bar front end for yt-dlp.\nPenguin does not bypass DRM or access controls.",
+                attributes: [.font: NSFont.systemFont(ofSize: 11)]
+            )
+        ])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func quit() {
+        NSApp.terminate(nil)
+    }
+}
+
+enum AppInfo {
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    }
+
+    static var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+    }
+}
+
+enum ToolsLocator {
+    /// Resolution order: explicit environment override, the app bundle's
+    /// Contents/Helpers, then the repository Tools folder for `swift run`.
+    static func resolve() -> URL {
+        if let override = ProcessInfo.processInfo.environment["PENGUIN_TOOLS_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        let bundleHelpers = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers", isDirectory: true)
+        if FileManager.default.fileExists(atPath: bundleHelpers.path) {
+            return bundleHelpers
+        }
+        let cwdTools = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent("Tools", isDirectory: true)
+        if FileManager.default.fileExists(atPath: cwdTools.path) {
+            return cwdTools
+        }
+        // .build/debug/Penguin → repository root
+        let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "")
+        let candidate = executable
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Tools", isDirectory: true)
+        return FileManager.default.fileExists(atPath: candidate.path) ? candidate : cwdTools
+    }
+}
+
+enum LaunchAtLogin {
+    static var isEnabled: Bool {
+        guard Bundle.main.bundleIdentifier != nil else { return false }
+        return SMAppService.mainApp.status == .enabled
+    }
+
+    static func set(_ enabled: Bool) throws {
+        guard Bundle.main.bundleIdentifier != nil else {
+            throw NSError(domain: "Penguin", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Launch at login needs the packaged Penguin.app."
+            ])
+        }
+        if enabled {
+            try SMAppService.mainApp.register()
+        } else {
+            try SMAppService.mainApp.unregister()
+        }
+    }
+}
