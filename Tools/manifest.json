@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "platform": "macos-arm64",
+  "description": "Pinned third-party tools bundled with Penguin. Versions are pinned per release; build.sh verifies checksums before assembling the app.",
+  "artifacts": {
+    "ytDlp": {
+      "id": "yt-dlp",
+      "version": "2026.11.23",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp_macos.zip",
+      "sha256": "43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b",
+      "archive": "zip",
+      "installDirectory": "yt-dlp",
+      "executable": "yt-dlp_macos",
+      "license": "Unlicense",
+      "licenseURL": "https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE",
+      "homepage": "https://github.com/yt-dlp/yt-dlp",
+      "notes": "onedir PyInstaller build; ship the whole yt-dlp directory in Contents/Helpers/yt-dlp."
+    },
+    "ffmpeg": {
+      "id": "ffmpeg",
+      "version": "9.1",
+      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+      "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+      "archive": "zip",
+      "installFile": "bin/ffmpeg",
+      "archiveMember": "ffmpeg",
+      "license": "GPL-3.0-or-later (development build)",
+      "licenseURL": "https://ffmpeg.org/legal.html",
+      "homepage": "https://ffmpeg.org/",
+      "notes": "Development/source build from ffmpeg.martin-riedl.de (GPL configuration). A public release must replace this with the documented LGPL-only build (scripts/build-ffmpeg.sh) and ship its configuration and notices."
+    },
+    "ffprobe": {
+      "id": "ffprobe",
+      "version": "9.1",
+      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip",
+      "sha256": "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
+      "archive": "zip",
+      "installFile": "bin/ffprobe",
+      "archiveMember": "ffprobe",
+      "license": "GPL-3.0-or-later (development build)",
+      "licenseURL": "https://ffmpeg.org/legal.html",
+      "homepage": "https://ffmpeg.org/",
+      "notes": "Must come from the same FFmpeg build as ffmpeg."
+    },
+    "jsRuntime": {
+      "id": "deno",
+      "version": "2.9.8",
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
+      "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e",
+      "archive": "zip",
+      "installFile": "bin/deno",
+      "archiveMember": "deno",
+      "runtimeArgument": "deno",
+      "license": "MIT",
+      "licenseURL": "https://github.com/denoland/deno/blob/main/LICENSE.md",
+      "homepage": "https://deno.com/",
+      "notes": "JavaScript runtime yt-dlp uses for YouTube challenge solving."
+    }
+  }
+}

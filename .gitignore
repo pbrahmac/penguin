@@ -1,0 +1,17 @@
+# Build outputs
+.build/
+build/
+dist/
+*.xcodeproj
+*.xcworkspace
+
+# Fetched third-party tools (pinned in Tools/manifest.json, installed by scripts/fetch-tools.sh)
+Tools/.cache/
+Tools/yt-dlp/
+Tools/bin/
+
+# macOS
+.DS_Store
+
+# Local runtime data / logs
+*.log
