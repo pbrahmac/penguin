@@ -1,0 +1,317 @@
+import Foundation
+import Testing
+@testable import PenguinCore
+
+/// End-to-end tests for the queue against a scripted yt-dlp stand-in. They
+/// exercise the real ProcessRunner, probe decoding, persistence, progress
+/// parsing, cancellation, and collection aggregation.
+@Suite("Download manager integration", .serialized)
+struct DownloadManagerIntegrationTests {
+
+    // MARK: - Single download
+
+    @Test func downloadsSingleItemFromPreviewToHistory() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+
+        _ = try await manager.enqueue(
+            url: "https://example.com/watch?v=abc",
+            mode: .video,
+            preset: .compatible,
+            maxHeight: 720,
+            audioFormat: .m4a
+        )
+
+        let preview = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.state == .awaitingConfirmation && $0.pendingConfirmation == .preview
+        }
+        #expect(preview.title == "Fake Video")
+        #expect(preview.mediaID == "fake1")
+        #expect(preview.duration == 125)
+        #expect(preview.estimatedBytes != nil)
+
+        await manager.confirm(jobID: preview.id)
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "state was \(completed.state): \(completed.error?.message ?? "")")
+        let path = try #require(completed.outputPath)
+        #expect(FileManager.default.fileExists(atPath: path))
+        #expect(completed.outputFileBytes != nil)
+
+        let history = await manager.currentHistory()
+        #expect(history.count == 1)
+        #expect(history.first?.outcome == .completed)
+        #expect(history.first?.title == "Fake Video")
+
+        let snapshot = await manager.snapshot()
+        #expect(snapshot.activeJobID == nil)
+    }
+
+    // MARK: - Failure and retry
+
+    @Test func classifiesFailureAndRetryCreatesFreshJob() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+
+        _ = try await manager.enqueue(
+            url: "https://example.com/fail", mode: .video, preset: .compatible,
+            maxHeight: 1080, audioFormat: .m4a
+        )
+        let preview = try await env.waitForJob(manager) { $0.pendingConfirmation == .preview }
+        await manager.confirm(jobID: preview.id)
+
+        let failed = try await env.waitForJob(manager, timeout: .seconds(20)) { $0.state.isTerminal }
+        #expect(failed.state == .failed)
+        #expect(failed.error?.kind == .unavailable)
+
+        let retryID = await manager.retry(jobID: failed.id)
+        let newID = try #require(retryID)
+        #expect(newID != failed.id)
+        let retried = try await env.waitForJob(manager, timeout: .seconds(10)) {
+            $0.id == newID && $0.pendingConfirmation == .preview
+        }
+        #expect(retried.retryOf == failed.id)
+    }
+
+    // MARK: - Cancellation
+
+    @Test func cancellationStopsProcessAndMarksJobCancelled() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+
+        _ = try await manager.enqueue(
+            url: "https://example.com/slow", mode: .video, preset: .compatible,
+            maxHeight: 1080, audioFormat: .m4a
+        )
+        let preview = try await env.waitForJob(manager) { $0.pendingConfirmation == .preview }
+        await manager.confirm(jobID: preview.id)
+
+        let downloading = try await env.waitForJob(manager, timeout: .seconds(10)) {
+            $0.state == .downloading && $0.id == preview.id
+        }
+        let started = Date()
+        await manager.cancel(jobID: downloading.id)
+        let cancelled = try await env.waitForJob(manager, timeout: .seconds(10)) { $0.state.isTerminal }
+        #expect(cancelled.state == .cancelled)
+        #expect(Date().timeIntervalSince(started) < 8)
+        #expect(cancelled.outputPath == nil)
+    }
+
+    // MARK: - Collections
+
+    @Test func collectionDownloadsConfirmedItemsAndAggregates() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+
+        _ = try await manager.enqueue(
+            url: "https://example.com/playlist?list=PL1",
+            mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let pending = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.state == .awaitingConfirmation && $0.pendingConfirmation == .collection
+        }
+        #expect(pending.collection?.detectedEntryCount == 3)
+        let entries = await manager.probeResult(for: pending.id)?.entries ?? []
+        #expect(entries.count == 3)
+        #expect(entries.allSatisfy { $0.urlString != nil })
+
+        await manager.confirm(jobID: pending.id, collectionLimit: 2)
+        let parent = try await env.waitForJob(manager, timeout: .seconds(30)) {
+            $0.id == pending.id && $0.state.isTerminal
+        }
+        #expect(parent.state == .completed)
+        #expect(parent.collection?.completedChildren == 2)
+        #expect(parent.collection?.failedChildren == 0)
+
+        let snapshot = await manager.snapshot()
+        let children = snapshot.children(of: pending.id)
+        #expect(children.count == 2)
+        #expect(children.allSatisfy { $0.state == .completed })
+        #expect(children.allSatisfy { $0.outputPath != nil })
+
+        let history = await manager.currentHistory()
+        #expect(history.first(where: { $0.jobID == pending.id })?.outcome == .completed)
+    }
+}
+
+// MARK: - Harness
+
+private struct FakeEnvironment {
+    let root: URL
+    let tools: URL
+    let destination: URL
+    let paths: PenguinPaths
+    let settings: Settings
+
+    init() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("penguin-manager-\(UUID().uuidString)", isDirectory: true)
+        destination = root.appendingPathComponent("Downloads", isDirectory: true)
+        paths = PenguinPaths.temporary(root: root)
+        tools = root.appendingPathComponent("Tools", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+
+        // Layout matches DependencyManager.bundledCandidates.
+        let ytDlpDirectory = tools.appendingPathComponent("yt-dlp", isDirectory: true)
+        let binDirectory = tools.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: ytDlpDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: binDirectory, withIntermediateDirectories: true)
+
+        let script = Self.fakeToolScript
+        for url in [
+            ytDlpDirectory.appendingPathComponent("yt-dlp_macos"),
+            binDirectory.appendingPathComponent("ffmpeg"),
+            binDirectory.appendingPathComponent("ffprobe"),
+            binDirectory.appendingPathComponent("deno")
+        ] {
+            try Data(script.utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+
+        settings = Settings(destinationFolder: destination.path, cookieMode: .none)
+    }
+
+    func openManager() async -> DownloadManager {
+        let manager = await DownloadManager.open(paths: paths, toolsDirectory: tools)
+        await manager.setSettings(settings)
+        return manager
+    }
+
+    func waitForJob(
+        _ manager: DownloadManager,
+        timeout: Duration = .seconds(15),
+        _ predicate: (Job) -> Bool
+    ) async throws -> Job {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while clock.now < deadline {
+            if let job = await manager.currentJobs().first(where: predicate) {
+                return job
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let jobs = await manager.currentJobs()
+        let summary = jobs.map { "\($0.state.rawValue)/\($0.pendingConfirmation?.rawValue ?? "-")" }.joined(separator: ", ")
+        throw FakeEnvironmentError.timeout("No job matched within \(timeout). Jobs: [\(summary)]")
+    }
+
+    func cleanup() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    enum FakeEnvironmentError: Error {
+        case timeout(String)
+    }
+
+    /// A shell stand-in for yt-dlp. It reports a version, emits probe JSON for
+    /// `--dump-single-json`, and otherwise writes a file and reports machine
+    /// progress using the nonce from `--print after_move:`.
+    private static let fakeToolScript = #"""
+    #!/bin/sh
+    tool=$(basename "$0")
+    case "$tool" in
+      ffmpeg|ffprobe|deno)
+        echo "$tool version 1.0"
+        exit 0
+        ;;
+    esac
+
+    if [ "$1" = "--version" ]; then
+      echo "2026.11.23"
+      exit 0
+    fi
+
+    url=""
+    for arg in "$@"; do url="$arg"; done
+
+    case "$url" in
+      *dump-single-json*)
+        # never reached; the flag arrives as an argument, checked below
+        ;;
+    esac
+
+    is_probe=0
+    for arg in "$@"; do
+      if [ "$arg" = "--dump-single-json" ]; then is_probe=1; fi
+    done
+
+    if [ "$is_probe" = "1" ]; then
+      case "$url" in
+        *playlist*)
+          cat <<'JSON'
+    {"_type":"playlist","id":"PL1","title":"Fake Collection","playlist_count":3,"entries":[
+      {"id":"one","title":"One","webpage_url":"https://example.com/one","duration":61},
+      {"id":"two","title":"Two","webpage_url":"https://example.com/two","duration":62},
+      {"id":"three","title":"Three","webpage_url":"https://example.com/three","duration":63}
+    ]}
+    JSON
+          exit 0
+          ;;
+      esac
+      cat <<'JSON'
+    {"_type":"video","id":"fake1","title":"Fake Video","uploader":"Penguin Tests","webpage_url":"https://example.com/watch?v=abc","duration":125,"extractor_key":"Generic","live_status":"not_live","formats":[
+      {"format_id":"137","ext":"mp4","height":1080,"vcodec":"avc1.640028","acodec":"none","filesize":4000000},
+      {"format_id":"136","ext":"mp4","height":720,"vcodec":"avc1.4d401f","acodec":"none","filesize":2000000},
+      {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","filesize":300000}
+    ]}
+    JSON
+      exit 0
+    fi
+
+    case "$url" in
+      *fail*)
+        echo "ERROR: [youtube] abc: Video unavailable" >&2
+        exit 1
+        ;;
+    esac
+
+    case "$url" in
+      *slow*)
+        sleep 20
+        ;;
+    esac
+
+    nonce=""
+    dest=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "--print" ]; then
+        case "$arg" in
+          after_move:*)
+            rest="${arg#after_move:}"
+            nonce="${rest%%path *}"
+            ;;
+        esac
+      fi
+      if [ "$prev" = "--paths" ]; then
+        case "$arg" in
+          home:*) dest="${arg#home:}" ;;
+        esac
+      fi
+      prev="$arg"
+    done
+
+    mkdir -p "$dest"
+    name=$(basename "$url")
+    case "$name" in
+      *\?*) name="${name%%\?*}" ;;
+    esac
+    out="$dest/Fake $name.mp4"
+    printf 'fake-media-bytes' > "$out"
+    total=500
+    step=250
+    while [ "$step" -le "$total" ]; do
+      echo "${nonce}dl {\"status\":\"downloading\",\"downloaded_bytes\":$step,\"total_bytes\":$total,\"speed\":125000.0,\"eta\":2}"
+      step=$((step + 250))
+      sleep 0.05
+    done
+    echo "${nonce}pp {\"status\":\"finished\",\"postprocessor\":\"Merger\"}"
+    echo "${nonce}path $out"
+    exit 0
+    """#
+}
