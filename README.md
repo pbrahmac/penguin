@@ -4,16 +4,18 @@
 
 Penguin makes common media downloads easier to start and monitor without replacing yt-dlp or hiding the capabilities of the tool underneath.
 
-> **Early development:** Penguin is not yet a stable release. Features and setup instructions may change. The initial release is planned for Apple Silicon Macs running macOS 26 (Tahoe) or later.
+> **Early development:** Penguin is a personal tool in early development and is not a stable release. Features and setup instructions may change. It targets Apple Silicon Macs running macOS 26 (Tahoe) or later. It may be released as open source software later (see [License](#license)).
 
 ## Why Penguin?
 
-- Native SwiftUI menu-bar experience.
-- Video and audio download options.
+- Native SwiftUI menu-bar experience: click the icon, paste a link, download.
+- A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
+- Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
 - A serial queue with progress and cancellation.
+- Atomic downloads: a download either finishes and appears in your destination folder, or leaves nothing behind.
 - Recent-download history.
 - Optional browser-cookie support for sites where you are authorized to access the content.
-- Includes compatible, signed yt-dlp and ffmpeg/ffprobe tools; no separate installation is required.
+- Includes compatible, signed yt-dlp, ffmpeg/ffprobe, and a JavaScript runtime that yt-dlp needs for some sites; no separate installation is required.
 
 Penguin is a graphical front end, not a media host or a way to bypass DRM, paywalls, or access controls.
 
@@ -22,11 +24,21 @@ Penguin is a graphical front end, not a media host or a way to bypass DRM, paywa
 - macOS 26 (Tahoe) or later.
 - Apple Silicon Mac (`arm64`).
 
-Penguin bundles compatible, version-pinned builds of [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org/), including `ffprobe`. You do not need to install Homebrew, Python, yt-dlp, or FFmpeg separately.
+Penguin bundles compatible, version-pinned builds of [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/) (including `ffprobe`), and the JavaScript runtime yt-dlp uses for some sites. You do not need to install Homebrew, Python, yt-dlp, or FFmpeg separately.
 
-In Settings, you can optionally override the bundled tools by selecting your own `yt-dlp` and `ffmpeg`/`ffprobe` executable paths. Choose **Automatic** to return to Penguin's bundled versions. Existing Homebrew or other user-managed installations can be used by selecting their paths manually, or through automatic discovery when the bundled tools are unavailable.
+In Settings, you can optionally override the bundled tools by selecting your own `yt-dlp`, `ffmpeg`/`ffprobe`, and JavaScript-runtime executable paths. Choose **Automatic** to return to Penguin's bundled versions. Existing Homebrew or other user-managed installations can be used by selecting their paths manually, or through automatic discovery when the bundled tools are unavailable.
 
-The bundled tools are updated with Penguin releases rather than silently self-updating as separate executables. FFmpeg build configuration and third-party license notices will be documented with each release.
+## Keeping up to date
+
+Sites change often, and yt-dlp is updated frequently to keep up. Penguin handles this by shipping frequent releases with a newer bundled yt-dlp, delivered through in-app updates ([Sparkle](https://sparkle-project.org/)). The bundled tools are never replaced silently outside of a signed Penguin update. If a download fails because a site has changed, Penguin will tell you and offer to check for an update.
+
+## Using Penguin
+
+1. Click the Penguin icon in the menu bar.
+2. Paste a link into the field (if a link is already on your clipboard, Penguin offers it as a one-click suggestion, which can be turned off in Settings).
+3. Check the preview, choose video or audio and a quality, and download.
+
+Paste and the clipboard suggestion are the only ways to add a link; there is no drag-and-drop, URL scheme, or global hotkey.
 
 ## Cookies and browser sessions
 
@@ -35,9 +47,11 @@ Cookie support is optional. **The default mode is None**, so public downloads do
 Planned cookie options:
 
 1. **None** — download without browser cookies.
-2. **Manual cookie file** — select a Netscape-format cookies file.
-3. **Browser extraction** — use yt-dlp's supported browser-cookie extraction.
-4. **Yab** — optional integration for users who use Yab.
+2. **Manual cookie file** — select a Netscape-format cookies file. Penguin works from a temporary copy and never modifies your file.
+3. **Browser extraction** — use yt-dlp's supported browser-cookie extraction. macOS may ask for your login password so the browser's cookies can be read, and Safari requires Full Disk Access.
+4. **Yab** — optional integration for users of the [Yab](https://github.com/yetanotherbrowser/yab) browser.
+
+**About Yab.** Yab can render pages with WebKit or Chromium. Penguin's Yab integration reads cookies from Yab's **Chromium** tabs only. If you signed in to a site in a WebKit tab, Penguin will not see that session; open the site in a Chromium tab and sign in there. Cookies from a brand-new sign-in may not be saved to disk by the browser right away, and session-only cookies may never be saved. Private spaces are not supported.
 
 Cookie support does not guarantee that a website will accept a session. Cookies can expire or be revoked, and a successful extraction is not proof that the target site will authorize a download. Only use cookies for content you are entitled to access. Penguin does not bypass DRM or other access controls.
 
@@ -46,6 +60,7 @@ Cookie support does not guarantee that a website will accept a session. Cookies 
 Penguin is in early development. The implementation plan is being built in phases:
 
 - [x] Product direction and implementation plan
+- [ ] Walking skeleton: signed bundled tools, process control, and technical spikes
 - [ ] Swift package and menu-bar app foundation
 - [ ] Bundled dependency validation and manual executable-path overrides
 - [ ] Basic public video download without cookies
@@ -55,6 +70,7 @@ Penguin is in early development. The implementation plan is being built in phase
 - [ ] Manual and browser cookie support
 - [ ] Optional Yab integration
 - [ ] Playlist/channel confirmation and finite limits
+- [ ] In-app updates and release packaging
 
 A checked item indicates project planning or implementation status only; it does not imply a public release is available.
 
@@ -69,29 +85,33 @@ chmod +x build.sh
 ./build.sh
 ```
 
-The exact build output location and any additional development setup will be documented here as the project structure stabilizes. A development build may be ad-hoc signed and is not equivalent to a Developer ID-signed, notarized release.
+The build also expects the pinned third-party tools listed in `Tools/manifest.json`; the script verifies their checksums. The exact build output location and any additional development setup will be documented here as the project structure stabilizes. A development build may be ad-hoc signed and is not equivalent to a Developer ID-signed, notarized release.
 
 ## Download behavior and limitations
 
-- The initial input flow is designed around one URL at a time.
-- Playlist and channel/collection URLs are detected using yt-dlp metadata, not URL pattern guessing. Penguin will ask for confirmation and require a finite limit when the collection size is unknown or potentially unbounded.
-- Quality presets are intended to respect the selected maximum resolution, including fallback formats.
-- MP4 is a merge preference, not a guarantee that every source can be losslessly converted to MP4. Penguin should report the actual output file type.
-- Downloads run serially. You can enqueue another job while one is active; closing the menu-bar popover does not cancel the active download.
-- If the app quits, the running process may be interrupted. Interrupted jobs are not silently retried on relaunch.
+- The input flow is designed around one link at a time.
+- Playlist and channel/collection links are detected using yt-dlp metadata, not URL pattern guessing. Penguin asks for confirmation and requires a finite limit when the collection size is unknown or potentially unbounded. A link that points at a video inside a playlist downloads just that video unless you choose to expand it.
+- Live streams and upcoming premieres cannot be downloaded. A stream that has finished and become a normal video can be.
+- The default Compatible preset is capped at 1080p, because H.264 often tops out there. Choosing "Best available" may produce WebM/MKV files with VP9/AV1 video that QuickTime cannot play. Penguin reports the actual file type and codecs that were downloaded.
+- MP4 is a merge preference, not a guarantee that every source can be losslessly converted to MP4.
+- Downloads run serially. You can queue another link while one is active; closing the menu-bar popover does not cancel the active download.
+- Downloads are atomic. Cancelling, failing, or quitting mid-download deletes the partial files immediately, and retrying starts over from the beginning. Nothing half-finished appears in your destination folder.
+- If the app quits, the running download is stopped. Interrupted downloads are not silently retried on relaunch; you can retry them yourself.
+- Subtitles and SponsorBlock are not supported.
 
 ## Privacy and security
 
 - Cookie support is opt-in.
-- Extracted cookies are treated as secrets, are not written to history or logs, and temporary cookie files are removed after the job ends.
-- Diagnostics must redact secrets and avoid recording cookie contents or authentication headers.
-- Penguin invokes yt-dlp and helper tools using explicit executable paths and argument arrays rather than shell-interpolated commands.
+- Extracted cookies are treated as secrets, are not written to history or logs, and temporary cookie files are removed after the job ends. Penguin only exports cookies for the site you are downloading from.
+- Diagnostics redact secrets and avoid recording cookie contents or authentication headers.
+- Penguin invokes yt-dlp and helper tools using explicit executable paths and argument arrays rather than shell-interpolated commands, and ignores any personal yt-dlp configuration files so behavior is consistent.
 - Bundled executables remain inside the signed app bundle; custom paths are explicit user overrides.
+- Penguin is not sandboxed, because it needs to launch tools and read other apps' data for cookie support. It is not intended for the Mac App Store.
 
 ## Contributing
 
-The project is under active development. Issues and pull requests are welcome, but please check the implementation plan before starting substantial work so that contributions align with the intended MVP and platform requirements.
+Penguin is currently a personal project. If it is released as open source, issues and pull requests will be welcome, and the implementation plan in `PLAN.md` describes the intended scope and architecture.
 
 ## License
 
-License information will be added before the first public release.
+Penguin is intended to be licensed under the **GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)**. The `LICENSE` file and the notices for bundled third-party software (yt-dlp, FFmpeg, Sparkle, and the JavaScript runtime, each under its own license) will be added before any public release.
