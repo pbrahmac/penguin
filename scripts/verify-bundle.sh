@@ -1,0 +1,67 @@
+#!/bin/bash
+# Check the assembled Penguin.app for the files, architectures, and metadata the
+# app needs at runtime.
+set -euo pipefail
+
+APP="${1:-}"
+if [[ -z "$APP" || ! -d "$APP" ]]; then
+  echo "usage: $0 /path/to/Penguin.app" >&2
+  exit 2
+fi
+
+fail=0
+note() { printf '  ✓ %s\n' "$1"; }
+problem() { printf '  ✗ %s\n' "$1" >&2; fail=1; }
+
+check_file() {
+  if [[ -f "$1" && -x "$1" ]]; then note "${1#$APP/}"; else problem "missing or not executable: ${1#$APP/}"; fi
+}
+
+check_arch() {
+  local archs
+  archs=$(/usr/bin/lipo -archs "$1" 2>/dev/null || true)
+  if [[ "$archs" == *arm64* ]]; then note "arm64: ${1#$APP/}"; else problem "not arm64: ${1#$APP/} (${archs:-unknown})"; fi
+}
+
+echo "Verifying $APP"
+check_file "$APP/Contents/MacOS/Penguin"
+check_arch "$APP/Contents/MacOS/Penguin"
+check_file "$APP/Contents/Helpers/yt-dlp/yt-dlp_macos"
+check_file "$APP/Contents/Helpers/bin/ffmpeg"
+check_file "$APP/Contents/Helpers/bin/ffprobe"
+check_file "$APP/Contents/Helpers/bin/deno"
+check_arch "$APP/Contents/Helpers/bin/ffmpeg"
+check_arch "$APP/Contents/Helpers/bin/ffprobe"
+check_arch "$APP/Contents/Helpers/bin/deno"
+
+for key in CFBundleIdentifier LSUIElement CFBundleShortVersionString CFBundleVersion; do
+  if /usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" >/dev/null 2>&1; then
+    note "Info.plist $key = $(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist")"
+  else
+    problem "Info.plist missing $key"
+  fi
+done
+
+if [[ -f "$APP/Contents/Resources/AppIcon.icns" ]]; then
+  note "app icon"
+else
+  problem "missing AppIcon.icns"
+fi
+
+if [[ -f "$APP/Contents/Resources/THIRD_PARTY_NOTICES.txt" ]]; then
+  note "third-party notices"
+else
+  problem "missing THIRD_PARTY_NOTICES.txt"
+fi
+
+if /usr/bin/codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then
+  note "code signature verifies"
+else
+  note "unsigned (fine for --no-sign development builds)"
+fi
+
+if [[ $fail -ne 0 ]]; then
+  echo "Bundle verification failed." >&2
+  exit 1
+fi
+echo "Bundle OK."
