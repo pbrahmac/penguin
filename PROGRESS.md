@@ -90,7 +90,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 ## Verification snapshot
 
 - `swift build` passes with no errors or warnings.
-- `swift test`: 59 tests in 13 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, recorded real-output fixtures).
+- `swift test`: 60 tests in 13 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, recorded real-output fixtures).
 - `PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary` passes against archive.org.
 - `./build.sh` produces `dist/Penguin.app`; bundled yt-dlp 2026.11.23, FFmpeg 9.1, Deno 2.9.8 report correctly from inside the bundle.
 - Recorded probe, progress, postprocess, and error fixtures from the pinned build are decoded by the test suite.
