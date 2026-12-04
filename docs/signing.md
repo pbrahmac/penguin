@@ -13,56 +13,43 @@ does not, and what a release engineer needs to finish.
 1. Signs Sparkle's XPC services, `Updater.app`, `Autoupdate`, and the framework.
 2. Signs the PyInstaller `Python.framework` (after restoring its version
    symlinks; the ZIP distribution flattens them).
-3. Signs every nested Mach-O file in `Contents/Helpers` individually.
-4. Attempts the app-level seal.
+3. Signs every nested Mach-O file in `Contents/Resources/Tools` individually.
+4. Signs the app itself.
 
-The app-level seal is unavailable because `codesign` treats plain data
-directories inside the yt-dlp onedir (`python3.14`, `*.dist-info`, and the
-`_internal` tree) as nested bundles. Signing one of those directories fails with
-`bundle format unrecognized`, and `--deep` fails the same way. The outer seal
-therefore cannot cover the helper tree.
+The app-level seal is now valid. The pinned tools live in
+`Contents/Resources/Tools`, not `Contents/Helpers`. `codesign` treats every
+item under `Contents/Helpers` as a nested code object, and the PyInstaller
+onedir contains plain data files (`THIRD_PARTY_LICENSES.txt`, `*.dist-info`,
+`python3.14`) that cannot be signed as code. Under `Contents/Resources` the
+same files are sealed as data, while the Mach-O files inside are still signed
+individually.
 
 What this means in practice:
 
+- `codesign --verify --strict` passes on `dist/Penguin.app`.
 - The app launches locally without a quarantine prompt.
-- `codesign --verify --strict` on the app fails, because the outer seal is
-  missing. `scripts/verify-bundle.sh` reports this as a development signature
-  rather than a failure.
-- Gatekeeper on another Mac, notarization, and stapling are not satisfied.
+- The valid signature lets macOS remember an “Always Allow” decision for
+  Yab's Keychain item across launches of the same build.
+- Gatekeeper on another Mac, notarization, and stapling still need a Developer
+  ID certificate; they are not satisfied by an ad-hoc signature.
 
-## The onedir problem
+## The onedir layout
 
-The yt-dlp macOS release is a PyInstaller **onedir** tree. Codesign's bundle
-heuristics do not fit it:
+The yt-dlp macOS release is a PyInstaller **onedir** tree. Its contents are a
+mix of executables, shared libraries, a Python framework, and plain data. The
+bundle therefore keeps it under `Contents/Resources/Tools/yt-dlp`, signs every
+Mach-O file, and seals the whole thing as app resources. `Python.framework`
+originally has copied version directories instead of symlinks; `build.sh`
+restores the standard layout before signing.
 
-- `_internal/python3.14` is a data directory, not a bundle.
-- `_internal/*.dist-info` directories carry package metadata, not code.
-- `Python.framework` originally has copied version directories instead of
-  symlinks; build.sh restores the standard layout.
+### Public release
 
-Signing each Mach-O works. Wrapping the tree in a flat bundle (`Info.plist` plus
-an executable at the root) also signs, but the outer app then refuses the flat
-bundle's `_CodeSignature` resources. There is no supported `codesign` flag that
-excludes a subtree from the outer seal.
-
-### Options for a public release
-
-1. **Ship the helper as a signed archive.** Store a zipped, checksummed onedir
-   in `Contents/Resources`, then unpack it into
-   `~/Library/Application Support/Penguin/Tools/<version>` on first launch.
-   The archive is data, so the app seal is unaffected. This is the most
-   reliable route and keeps atomic updates possible.
-2. **Use a helper `.app` wrapper.** Put the onedir inside
-   `Contents/Helpers/yt-dlp.app/Contents/MacOS/` and sign it as a real app
-   bundle. `DependencyManager` resolves the executable inside it. This needs
-   testing on a clean Mac before relying on it.
-3. **Ship yt-dlp as a single-file executable.** The `yt-dlp_macos` single-file
-   build has no onedir tree. It starts more slowly and unpacks itself on each
-   run, but it removes the sealing problem entirely. The manifest currently
-   pins the onedir build for speed and for the JS runtime integration.
-
-Until one of these is implemented and verified, public distribution is
-blocked; development builds are unaffected.
+With a Developer ID Application certificate, `scripts/sign-and-notarize.sh`
+signs the nested frameworks and Mach-O files with the hardened runtime and a
+secure timestamp, seals the app, creates a DMG, and submits it. The app seal is
+no longer the blocker it once was. Remaining unknowns are external: the notary
+service's assessment of the PyInstaller tree, Gatekeeper on a clean Mac, and
+stapling. None can be exercised without a certificate and a second machine.
 
 ## Developer ID pipeline (written, not run)
 
@@ -117,10 +104,12 @@ same directory.
 - The bundled `yt-dlp`, `ffmpeg`, `ffprobe`, and `deno` report their pinned
   versions from inside the bundle.
 - The app launches as a menu-bar process (`LSUIElement`).
-- `scripts/verify-bundle.sh` passes every check except the outer seal, which is
-  expected and reported as a development signature.
-- `codesign -dv` shows ad-hoc signatures on the main executable, Sparkle, the
-  Python framework, and the nested Mach-O helpers.
+- `scripts/verify-bundle.sh` passes, including `codesign --verify --strict`.
+- `codesign -dv` shows an ad-hoc signature on the app, with a sealed resource
+  envelope covering the helper tree, plus signatures on Sparkle, the Python
+  framework, and every nested Mach-O.
+- A Yab cookie jar produced by Penguin is accepted by yt-dlp (verified against
+  the installed Yab database and a public YouTube video).
 
 Not verified: Gatekeeper on a clean Mac, notarization, stapling, Sparkle
 self-update from a previous release, and Developer ID trust.

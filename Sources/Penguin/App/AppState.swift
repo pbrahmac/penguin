@@ -536,13 +536,14 @@ enum AppInfo {
 
 enum ToolsLocator {
     /// Resolution order: explicit environment override, the app bundle's
-    /// Contents/Helpers, then the repository Tools folder for `swift run`.
+    /// Contents/Resources/Tools, then the repository Tools folder for
+    /// `swift run`.
     static func resolve() -> URL {
         if let override = ProcessInfo.processInfo.environment["PENGUIN_TOOLS_DIR"], !override.isEmpty {
             return URL(fileURLWithPath: override, isDirectory: true)
         }
         let bundleHelpers = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers", isDirectory: true)
+            .appendingPathComponent("Contents/Resources/Tools", isDirectory: true)
         if FileManager.default.fileExists(atPath: bundleHelpers.path) {
             return bundleHelpers
         }

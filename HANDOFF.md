@@ -10,19 +10,22 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 - Phases 0–6 are implemented and tested; Phase 7 is implemented except for
   operations that need a Developer ID certificate, a hosted appcast, or a clean
   second Mac.
-- `swift build` passes. `swift test` passes 58 tests in 13 suites.
+- `swift build` passes. `swift test` passes 59 tests in 13 suites.
 - `./build.sh` produces `dist/Penguin.app` and verifies the bundle.
 - The real-download canary passes against a Creative Commons archive.org item.
 
 ## Machine constraints
 
 - macOS 27.2.1, Xcode 27.2, Swift 6.4.2, macOS 27.2 SDK (deployment target 26.0).
-- **No code-signing identity.** Development builds are ad-hoc signed. The
-  app-level seal is omitted because codesign cannot seal PyInstaller's onedir
-  tree. See `docs/signing.md` for the exact failure and the three release
-  options.
+- **No code-signing identity.** Development builds are ad-hoc signed, but the
+  app-level seal is valid: the PyInstaller onedir lives in
+  `Contents/Resources/Tools` (sealed as data) and every nested Mach-O is signed.
+  Developer ID, notarization, and clean-Mac Gatekeeper remain untested. See
+  `docs/signing.md`.
 - Network access works; the pinned tools and Sparkle are fetched from GitHub.
-- Yab is installed, but a live Keychain read was intentionally not triggered.
+- Yab is installed. The cookie reader was verified against the live Yab
+  database with its Keychain key; a fresh “Always Allow” prompt was not clicked
+  by an agent.
 
 ## Decisions made with the user
 
@@ -39,7 +42,7 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 ```bash
 ./scripts/fetch-tools.sh          # one-time: download pinned yt-dlp/ffmpeg/ffprobe/deno
 swift build                       # debug build
-swift test                        # 58 fixture/fake-toolchain/unit tests, no network
+swift test                        # 59 fixture/fake-toolchain/unit tests, no network
 ./build.sh                        # release app in dist/Penguin.app
 open dist/Penguin.app             # menu-bar app
 
@@ -76,29 +79,29 @@ scripts/bump-yt-dlp.sh --apply    # writes, fetches, tests, canaries
   `Info.plist`.
 - `scripts/make-appcast.sh` expects Sparkle's `generate_appcast` in
   `SPARKLE_BIN` or on `PATH`.
-- `scripts/sign-and-notarize.sh` is the release pipeline. It will stop at the
-  app-level seal until the onedir packaging is changed (see `docs/signing.md`).
+- `scripts/sign-and-notarize.sh` is the release pipeline. It now seals the app;
+  the remaining steps need a Developer ID certificate and are untested here
+  (see `docs/signing.md`).
 - CI workflows: `.github/workflows/ci.yml` and `bump-yt-dlp.yml`.
 
 ## Recommended next steps
 
 1. Generate `Sources/Penguin/Resources/Localizable.xcstrings` and migrate
    interpolated strings to `String(localized:)`.
-2. Choose a public-release helper packaging (zipped onedir is the recommended
-   route) and re-run the Developer ID pipeline.
-3. When certificates/accounts exist: notarize, staple, test Gatekeeper on a
-   clean Mac, and confirm a Sparkle update from a previous version.
-4. When a real Yab session is available: verify the Keychain prompt wording and
-   a signed-in Chromium-space cookie read.
-5. Optional: add `scripts/build-ffmpeg.sh` for the LGPL-only FFmpeg build and
-   switch the manifest for a public release.
+2. When certificates/accounts exist: run the Developer ID pipeline, notarize,
+   staple, test Gatekeeper on a clean Mac, and confirm a Sparkle update from a
+   previous version.
+3. When a fresh Yab session is available: click “Always Allow” once and confirm
+   the prompt does not return on the next launch of the same build.
+4. Optional: run `scripts/build-ffmpeg.sh` and switch the manifest to the LGPL
+   build for a public release.
 
 ## Useful files
 
 - `PLAN.md` — full specification.
 - `README.md` — product behavior and scope.
 - `PROGRESS.md` — phase checklist and verification snapshot.
-- `docs/signing.md` — signing limitation, release options, notarization steps.
+- `docs/signing.md` — development signature, release pipeline, notarization.
 - `docs/yt-dlp-flags.md`, `docs/yab-cookies.md`, `docs/ffmpeg-build.md` — spikes.
 - `Sources/PenguinCore/Services/DownloadManager.swift` — queue/probe/download.
 - `Sources/Penguin/App/AppState.swift` — UI projection and actions.

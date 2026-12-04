@@ -52,7 +52,7 @@ sign "$APP/Contents/Frameworks/Sparkle.framework"
 echo "▸ Signing helper frameworks"
 while IFS= read -r -d '' framework; do
   sign "$framework"
-done < <(find "$APP/Contents/Helpers" -type d -name '*.framework' -print0)
+done < <(find "$APP/Contents/Resources/Tools" -type d -name '*.framework' -print0)
 
 echo "▸ Signing nested executables and libraries"
 while IFS= read -r -d '' file; do
@@ -62,18 +62,16 @@ while IFS= read -r -d '' file; do
   if /usr/bin/file -b "$file" | grep -q 'Mach-O'; then
     sign "$file"
   fi
-done < <(find "$APP/Contents/Helpers" -type f -print0)
+done < <(find "$APP/Contents/Resources/Tools" -type f -print0)
 
 echo "▸ Signing the app"
 if ! sign "$APP"; then
   cat >&2 <<'EOF'
 error: the app-level seal failed.
 
-codesign treats directories inside the PyInstaller yt-dlp onedir as bundles.
-The development build works around this by signing every nested Mach-O and
-leaving the outer seal off. A public release must be assembled differently:
-pack the onedir as a signed archive and unpack it on first run, or add a
-separate signed helper bundle around it. See docs/signing.md.
+Every nested Mach-O must be signed before the app. Check that Contents/Resources/Tools
+was copied intact and that scripts/sign-and-notarize.sh signed its frameworks and
+executables. See docs/signing.md.
 EOF
   exit 1
 fi

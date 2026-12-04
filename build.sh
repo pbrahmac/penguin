@@ -52,7 +52,7 @@ CONTENTS="$APP/Contents"
 
 echo "▸ Assembling $APP"
 rm -rf "$APP"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Helpers/bin" "$CONTENTS/Frameworks"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources/Tools/bin" "$CONTENTS/Frameworks"
 
 cp "$BIN_PATH/Penguin" "$CONTENTS/MacOS/Penguin"
 chmod 755 "$CONTENTS/MacOS/Penguin"
@@ -71,12 +71,15 @@ fi
 
 cp "$ROOT/Sources/Penguin/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 
-# Pinned helpers. Keep the layout expected by DependencyManager.
-cp -R "$ROOT/Tools/yt-dlp" "$CONTENTS/Helpers/yt-dlp"
+# Pinned helpers. They live under Resources, not Helpers: codesign treats every
+# item in Contents/Helpers as a nested code object, and the PyInstaller onedir
+# contains plain data files that cannot be signed as code. Resources are sealed
+# as data, so the app-level signature is valid.
+cp -R "$ROOT/Tools/yt-dlp" "$CONTENTS/Resources/Tools/yt-dlp"
 
 # PyInstaller's onedir ZIP flattens the Python.framework version symlinks into
 # copies, which makes the framework unsealable. Restore the standard layout.
-PYTHON_FRAMEWORK="$CONTENTS/Helpers/yt-dlp/_internal/Python.framework"
+PYTHON_FRAMEWORK="$CONTENTS/Resources/Tools/yt-dlp/_internal/Python.framework"
 if [[ -d "$PYTHON_FRAMEWORK/Versions" ]]; then
   framework_version="$(find "$PYTHON_FRAMEWORK/Versions" -maxdepth 1 -mindepth 1 -type d ! -name Current -exec basename {} \; | head -1)"
   if [[ -n "$framework_version" ]]; then
@@ -87,10 +90,10 @@ if [[ -d "$PYTHON_FRAMEWORK/Versions" ]]; then
   fi
 fi
 
-cp "$ROOT/Tools/bin/ffmpeg" "$CONTENTS/Helpers/bin/ffmpeg"
-cp "$ROOT/Tools/bin/ffprobe" "$CONTENTS/Helpers/bin/ffprobe"
-cp "$ROOT/Tools/bin/deno" "$CONTENTS/Helpers/bin/deno"
-chmod 755 "$CONTENTS/Helpers/bin/"*
+cp "$ROOT/Tools/bin/ffmpeg" "$CONTENTS/Resources/Tools/bin/ffmpeg"
+cp "$ROOT/Tools/bin/ffprobe" "$CONTENTS/Resources/Tools/bin/ffprobe"
+cp "$ROOT/Tools/bin/deno" "$CONTENTS/Resources/Tools/bin/deno"
+chmod 755 "$CONTENTS/Resources/Tools/bin/"*
 
 echo "▸ Writing Info.plist"
 sed -e "s|__VERSION__|$VERSION|g" \

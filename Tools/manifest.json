@@ -14,7 +14,7 @@
       "license": "Unlicense",
       "licenseURL": "https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE",
       "homepage": "https://github.com/yt-dlp/yt-dlp",
-      "notes": "onedir PyInstaller build; ship the whole yt-dlp directory in Contents/Helpers/yt-dlp."
+      "notes": "onedir PyInstaller build; ship the whole yt-dlp directory in Contents/Resources/Tools/yt-dlp."
     },
     "ffmpeg": {
       "id": "ffmpeg",
