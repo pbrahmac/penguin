@@ -12,8 +12,8 @@ corresponding GPL obligations (source availability, license text, notices).
 
 ## Release build target
 
-For a public release, `scripts/build-ffmpeg.sh` documents an LGPL-only build
-from source with a narrow configuration:
+For a public release, `scripts/build-ffmpeg.sh` builds an LGPL-only pair from
+source with a narrow configuration:
 
 - demux/mux + remux to MP4/M4A/MKV/WebM
 - native AAC encoder/decoder

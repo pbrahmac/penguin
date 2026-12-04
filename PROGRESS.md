@@ -101,4 +101,4 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 1. Generate and commit a String Catalog (`Localizable.xcstrings`) and move remaining interpolated strings to `String(localized:)`.
 2. Decide the public-release helper packaging (zipped onedir vs. single-file yt-dlp) so the outer app seal can be notarized; see `docs/signing.md`.
 3. Exercise a real Yab Keychain read, a real Sparkle update, and a clean-Mac Gatekeeper launch when the required accounts/machines are available.
-4. Optional: add a `scripts/build-ffmpeg.sh` reproducing the LGPL-only FFmpeg build for public distribution; the development bundle currently uses the GPL martin-riedl build and says so in the notices.
+4. Run `scripts/build-ffmpeg.sh` and host its archive before a public release; the development bundle currently uses the GPL martin-riedl build and says so in the notices.
