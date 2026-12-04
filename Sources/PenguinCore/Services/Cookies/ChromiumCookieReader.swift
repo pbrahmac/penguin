@@ -154,6 +154,66 @@ public struct ChromiumCookieReader: Sendable {
         return NetscapeCookieJar(cookies: cookies)
     }
 
+    // MARK: - Diagnostic
+
+    /// Reads the keychain key and decrypts a sample of the database, without
+    /// exporting any cookie. Used by the Settings "Check Access" button so a
+    /// permission prompt happens there instead of mid-download.
+    public func validateAccess(databaseURL: URL, sampleLimit: Int = 25) throws -> Int {
+        guard FileManager.default.fileExists(atPath: databaseURL.path) else {
+            throw ChromiumCookieError.databaseMissing
+        }
+        let key: Data
+        if let keyOverride {
+            key = keyOverride
+        } else {
+            key = try Self.safeStorageKey(service: keychainService)
+        }
+
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("penguin-cookies-check-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: work.path)
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        let copied = work.appendingPathComponent("Cookies")
+        do {
+            try FileManager.default.copyItem(at: databaseURL, to: copied)
+            for suffix in ["-wal", "-shm"] {
+                let sibling = URL(fileURLWithPath: databaseURL.path + suffix)
+                if FileManager.default.fileExists(atPath: sibling.path) {
+                    try? FileManager.default.copyItem(at: sibling, to: URL(fileURLWithPath: copied.path + suffix))
+                }
+            }
+        } catch {
+            throw ChromiumCookieError.openFailed("The database copy failed.")
+        }
+
+        var database: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
+        guard sqlite3_open_v2(copied.path, &database, flags, nil) == SQLITE_OK, let database else {
+            throw ChromiumCookieError.openFailed("SQLite could not open the copy.")
+        }
+        defer { sqlite3_close(database) }
+
+        var statement: OpaquePointer?
+        let sql = "SELECT host_key, encrypted_value FROM cookies WHERE length(encrypted_value) > 3 LIMIT \(max(1, sampleLimit))"
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw ChromiumCookieError.queryFailed("The cookies table could not be queried.")
+        }
+        defer { sqlite3_finalize(statement) }
+
+        var decrypted = 0
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let hostKey = stringColumn(statement, 0), let encrypted = blobColumn(statement, 1) else { continue }
+            if (try? decryptChromiumValue(encrypted, hostKey: hostKey, key: key)) != nil {
+                decrypted += 1
+            }
+        }
+        guard decrypted > 0 else { throw ChromiumCookieError.decryptionFailed }
+        return decrypted
+    }
+
     // MARK: - Database
 
     private func metaVersion(_ database: OpaquePointer) throws -> Int {
@@ -197,6 +257,9 @@ public struct ChromiumCookieReader: Sendable {
     // MARK: - Decryption
 
     public static func safeStorageKey(service: String) throws -> Data {
+        if let cached = SafeStorageKeyCache.shared.key(for: service) {
+            return cached
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -210,7 +273,12 @@ public struct ChromiumCookieReader: Sendable {
             guard let data = item as? Data, let password = String(data: data, encoding: .utf8) else {
                 throw ChromiumCookieError.keychainItemMissing
             }
-            return deriveKey(password: password)
+            let key = deriveKey(password: password)
+            // macOS treats every keychain read as a separate access request for
+            // an app that is not in the item's ACL. Cache the derived key for
+            // this process so a queue of downloads asks at most once.
+            SafeStorageKeyCache.shared.store(key, for: service)
+            return key
         case errSecItemNotFound:
             throw ChromiumCookieError.keychainItemMissing
         default:
@@ -326,5 +394,27 @@ public struct ChromiumCookieReader: Sendable {
         payload.append(Data(plaintext.utf8))
         let ciphertext = aesCBCEncrypt(payload, key: key) ?? Data()
         return Data("v10".utf8) + ciphertext
+    }
+}
+
+/// Process-lifetime cache for derived Safe Storage keys. The key is never
+/// written to disk; it only avoids repeated keychain prompts while Penguin is
+/// running.
+private final class SafeStorageKeyCache: @unchecked Sendable {
+    static let shared = SafeStorageKeyCache()
+
+    private let lock = NSLock()
+    private var keys: [String: Data] = [:]
+
+    func key(for service: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return keys[service]
+    }
+
+    func store(_ key: Data, for service: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        keys[service] = key
     }
 }

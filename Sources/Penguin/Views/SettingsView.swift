@@ -181,9 +181,12 @@ struct SettingsView: View {
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 10))
                         }
-                        Text("macOS may ask for your login password when yt-dlp reads browser cookies.")
+                        Text(state.settings.browserCookies.browser == .safari
+                             ? "Safari cookies require Full Disk Access for Penguin (System Settings › Privacy & Security). macOS may also ask for your login password."
+                             : "macOS may ask for your login password when yt-dlp reads browser cookies.")
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     case .yab:
                         HStack(spacing: 10) {
                             Picker("Space", selection: Binding(
@@ -200,11 +203,19 @@ struct SettingsView: View {
                             .frame(maxWidth: 260)
                             Button("Refresh") { state.loadYabSpaces() }
                                 .controlSize(.small)
+                            Button("Check Access") { state.checkYabAccess() }
+                                .controlSize(.small)
                         }
-                        Text("Yab must be installed and running in Chromium mode for its cookies to be available. WebKit-tab sign-ins are not visible.")
+                        Text("Yab must be installed and running in Chromium mode for its cookies to be available. WebKit-tab sign-ins are not visible. macOS asks once for permission to read Yab’s key; choose “Always Allow”.")
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if let status = state.yabAccessStatus {
+                            Text(status)
+                                .font(.system(size: 9))
+                                .foregroundStyle(state.yabAccessFailed ? PenguinTheme.danger : PenguinTheme.success)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     case .none:
                         EmptyView()
                     }

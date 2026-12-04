@@ -266,6 +266,10 @@ public actor DownloadManager {
         (try? YabCookieSource().spaces()) ?? []
     }
 
+    public func checkYabAccess() async -> YabAccessCheck {
+        await cookieManager.checkYabAccess(spaceID: settings.yabSpaceID)
+    }
+
     // MARK: - Enqueue
 
     /// Adds a URL to the queue. The probe happens in the worker loop, so the UI

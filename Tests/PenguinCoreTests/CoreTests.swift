@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import PenguinCore
 
@@ -271,10 +272,13 @@ struct CookieTests {
             NetscapeCookie(domain: "other.com", includeSubdomains: false, name: "x", value: "y")
         ])
         let text = jar.serialized()
-        #expect(text.contains("#HttpOnly_example.com"))
+        // Python's MozillaCookieJar rejects a domain cookie without the dot.
+        #expect(text.contains("#HttpOnly_.example.com\tTRUE"))
+        #expect(text.contains("other.com\tFALSE"))
         let parsed = try NetscapeCookieJar.parse(text)
         #expect(parsed.cookies.count == 2)
         #expect(parsed.cookies.contains { $0.name == "sid" && $0.isHTTPOnly && $0.isSecure })
+        #expect(parsed.cookies.contains { $0.name == "sid" && $0.includeSubdomains })
     }
 
     @Test func rejectsMalformedFile() {
@@ -302,6 +306,52 @@ struct CookieTests {
         let reader = ChromiumCookieReader(keyOverride: key)
         let value = try reader.decryptChromiumValue(encrypted, hostKey: ".example.com", key: key)
         #expect(value == "cookie-value")
+    }
+
+    @Test func chromiumReadsEncryptedDatabaseAndChecksAccess() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("chromium-db-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let databaseURL = root.appendingPathComponent("Cookies")
+
+        var database: OpaquePointer?
+        #expect(sqlite3_open(databaseURL.path, &database) == SQLITE_OK)
+        let schema = """
+        CREATE TABLE meta (key TEXT, value TEXT);
+        INSERT INTO meta VALUES ('version', '24');
+        CREATE TABLE cookies (
+            host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB,
+            path TEXT, expires_utc INTEGER, is_secure INTEGER,
+            is_httponly INTEGER, is_persistent INTEGER, has_expires INTEGER
+        );
+        """
+        #expect(sqlite3_exec(database, schema, nil, nil, nil) == SQLITE_OK)
+
+        let key = ChromiumCookieReader.deriveKey(password: "correct horse")
+        let encrypted = ChromiumCookieReader.encryptedFixtureValue(
+            "database-secret", key: key, hostKey: ".example.com", includeHostHash: true
+        )
+        var insert: OpaquePointer?
+        #expect(sqlite3_prepare_v2(
+            database,
+            "INSERT INTO cookies VALUES ('.example.com', 'sid', '', ?, '/', 0, 0, 1, 1, 0)",
+            -1, &insert, nil
+        ) == SQLITE_OK)
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        encrypted.withUnsafeBytes { bytes in
+            _ = sqlite3_bind_blob(insert, 1, bytes.baseAddress, Int32(bytes.count), transient)
+        }
+        #expect(sqlite3_step(insert) == SQLITE_DONE)
+        sqlite3_finalize(insert)
+        sqlite3_close(database)
+
+        let reader = ChromiumCookieReader(keyOverride: key)
+        let jar = try reader.cookies(databaseURL: databaseURL, for: "www.example.com")
+        #expect(jar.cookies.count == 1)
+        #expect(jar.cookies.first?.value == "database-secret")
+        #expect(jar.cookies.first?.includeSubdomains == true)
+        let checked = try reader.validateAccess(databaseURL: databaseURL)
+        #expect(checked == 1)
     }
 
     @Test func chromiumRejectsUnknownScheme() {

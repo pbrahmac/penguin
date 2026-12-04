@@ -24,6 +24,7 @@ public enum YabCookieError: Error, Sendable, Equatable {
     case privateSpace
     case databaseMissing
     case keychainDenied
+    case decryptionFailed
     case noCookiesForSite
     case unsupported(String)
 
@@ -43,6 +44,8 @@ public enum YabCookieError: Error, Sendable, Equatable {
             return "Yab has no cookie database for that space yet. Open the site in a Chromium tab in Yab and sign in."
         case .keychainDenied:
             return "macOS didn’t allow access to Yab’s cookie key. Unlock the keychain or choose “Always Allow”, then try again."
+        case .decryptionFailed:
+            return "Yab’s cookies were found but couldn’t be decrypted. Quit and reopen Yab, then try again."
         case .noCookiesForSite:
             return "No cookies were found for this site in Yab’s Chromium tabs. If you signed in in a WebKit tab, open the site in a Chromium tab and sign in there."
         case .unsupported(let detail):
@@ -101,25 +104,7 @@ public struct YabCookieSource: Sendable {
         guard let host = url.host?.lowercased() else {
             throw YabCookieError.noCookiesForSite
         }
-        let spaces = try spaces()
-        let selected: YabSpace
-        if let spaceID {
-            guard let match = spaces.first(where: { $0.id == spaceID || $0.logicalID == spaceID }) else {
-                throw YabCookieError.spaceNotFound
-            }
-            selected = match
-        } else {
-            // No explicit space: use the one whose cookie database was written
-            // most recently. Yab updates it as tabs are used, which matches the
-            // "Most recent" choice in Settings.
-            let candidates = spaces.filter { $0.databaseURL != nil }
-            guard let newest = candidates.max(by: { lhs, rhs in
-                modified(lhs.databaseURL) < modified(rhs.databaseURL)
-            }) else {
-                throw YabCookieError.noSpaces
-            }
-            selected = newest
-        }
+        let selected = try selectedSpace(spaceID: spaceID)
         guard let database = selected.databaseURL else {
             throw YabCookieError.databaseMissing
         }
@@ -133,9 +118,54 @@ public struct YabCookieSource: Sendable {
             throw YabCookieError.noCookiesForSite
         } catch ChromiumCookieError.databaseMissing {
             throw YabCookieError.databaseMissing
+        } catch ChromiumCookieError.decryptionFailed {
+            throw YabCookieError.decryptionFailed
         } catch {
             throw YabCookieError.unsupported("Yab’s cookie data couldn’t be read. It may use an unsupported format.")
         }
+    }
+
+    /// Opens the selected space's database and checks that the keychain key can
+    /// actually decrypt a sample. This is what the Settings "Check Access"
+    /// button calls so the permission prompt happens before a download.
+    public func validateAccess(spaceID: String? = nil) throws -> (space: YabSpace, cookiesChecked: Int) {
+        let selected = try selectedSpace(spaceID: spaceID)
+        guard let database = selected.databaseURL else {
+            throw YabCookieError.databaseMissing
+        }
+        let reader = ChromiumCookieReader(keychainService: keychainService)
+        do {
+            let count = try reader.validateAccess(databaseURL: database)
+            return (selected, count)
+        } catch ChromiumCookieError.keychainDenied, ChromiumCookieError.keychainItemMissing {
+            throw YabCookieError.keychainDenied
+        } catch ChromiumCookieError.decryptionFailed {
+            throw YabCookieError.decryptionFailed
+        } catch ChromiumCookieError.databaseMissing {
+            throw YabCookieError.databaseMissing
+        } catch {
+            throw YabCookieError.unsupported("Yab’s cookie database couldn’t be read. It may be in an unsupported format.")
+        }
+    }
+
+    private func selectedSpace(spaceID: String?) throws -> YabSpace {
+        let spaces = try spaces()
+        if let spaceID {
+            guard let match = spaces.first(where: { $0.id == spaceID || $0.logicalID == spaceID }) else {
+                throw YabCookieError.spaceNotFound
+            }
+            return match
+        }
+        // No explicit space: use the one whose cookie database was written most
+        // recently. Yab updates it as tabs are used, which matches the
+        // "Most recent" choice in Settings.
+        let candidates = spaces.filter { $0.databaseURL != nil }
+        guard let newest = candidates.max(by: { lhs, rhs in
+            modified(lhs.databaseURL) < modified(rhs.databaseURL)
+        }) else {
+            throw YabCookieError.noSpaces
+        }
+        return newest
     }
 
     private func modified(_ url: URL?) -> Date {

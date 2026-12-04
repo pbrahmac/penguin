@@ -19,6 +19,8 @@ final class AppState {
     var notice: String?
     var clipboardSuggestion: String?
     var yabSpaces: [YabSpace] = []
+    var yabAccessStatus: String?
+    var yabAccessFailed = false
     var notificationsAuthorized = false
     var notificationsDenied = false
     var launchAtLoginError: String?
@@ -405,6 +407,17 @@ final class AppState {
 
     func loadYabSpaces() {
         Task { yabSpaces = await manager?.yabSpaces() ?? [] }
+    }
+
+    func checkYabAccess() {
+        guard let manager else { return }
+        yabAccessStatus = "Checking…"
+        yabAccessFailed = false
+        Task {
+            let result = await manager.checkYabAccess()
+            yabAccessStatus = result.message
+            yabAccessFailed = !result.succeeded
+        }
     }
 
     // MARK: - Files and diagnostics

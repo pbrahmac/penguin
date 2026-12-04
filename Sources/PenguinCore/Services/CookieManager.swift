@@ -10,6 +10,16 @@ public struct CookieLease: Sendable, Equatable {
     }
 }
 
+public struct YabAccessCheck: Sendable, Equatable {
+    public var succeeded: Bool
+    public var message: String
+
+    public init(succeeded: Bool, message: String) {
+        self.succeeded = succeeded
+        self.message = message
+    }
+}
+
 public enum CookiePreparationError: Error, Sendable, Equatable {
     case failed(DownloadError)
 
@@ -69,6 +79,22 @@ public actor CookieManager {
 
     public func availableYabSpaces() -> [YabSpace] {
         (try? YabCookieSource().spaces()) ?? []
+    }
+
+    /// User-initiated check so the Keychain prompt happens in Settings rather
+    /// than partway through a download.
+    public func checkYabAccess(spaceID: String?) -> YabAccessCheck {
+        do {
+            let result = try YabCookieSource().validateAccess(spaceID: spaceID)
+            return YabAccessCheck(
+                succeeded: true,
+                message: "Keychain access works. Read \(result.cookiesChecked) cookies from “\(result.space.name)”."
+            )
+        } catch let error as YabCookieError {
+            return YabAccessCheck(succeeded: false, message: error.message)
+        } catch {
+            return YabAccessCheck(succeeded: false, message: "Yab’s cookies couldn’t be read.")
+        }
     }
 
     // MARK: - Manual file

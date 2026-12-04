@@ -56,7 +56,10 @@ public struct NetscapeCookieJar: Sendable, Equatable {
         for cookie in cookies.sorted(by: { ($0.domain, $0.path, $0.name) < ($1.domain, $1.path, $1.name) }) {
             guard !cookie.name.contains("\t"), !cookie.name.contains("\n"),
                   !cookie.value.contains("\t"), !cookie.value.contains("\n") else { continue }
-            let domainField = cookie.isHTTPOnly ? "#HttpOnly_\(cookie.domain)" : cookie.domain
+            // Python's MozillaCookieJar (used by yt-dlp) asserts that a domain
+            // cookie keeps its leading dot when the second field is TRUE.
+            let domain = cookie.includeSubdomains ? ".\(cookie.domain)" : cookie.domain
+            let domainField = cookie.isHTTPOnly ? "#HttpOnly_\(domain)" : domain
             let flag = cookie.includeSubdomains ? "TRUE" : "FALSE"
             let secure = cookie.isSecure ? "TRUE" : "FALSE"
             let expiry = cookie.expires.map { String(Int($0.timeIntervalSince1970)) } ?? "0"

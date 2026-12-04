@@ -52,7 +52,13 @@ A generic-password item named **`Yab Safe Storage`** exists in the login keychai
 
 Key derivation (Chromium on macOS): `PBKDF2-HMAC-SHA1(password, "saltysalt", 1003 iterations, 16-byte key)`; AES-128-CBC with a 16-space IV. Newer Chromium prefixes the plaintext with a 32-byte SHA-256 host hash; detect by database meta version and/or plaintext layout.
 
-The app must request the keychain item at extraction time (one macOS password prompt), explain it beforehand, and treat denial as a retryable setup error.
+The app requests the keychain item at extraction time and treats denial as a
+retryable setup error. `ChromiumCookieReader` caches the derived key for the
+lifetime of the process, so a queue of downloads prompts at most once per launch.
+Settings › Cookies › Yab has a **Check Access** button that performs the prompt
+and decryption check before a download. A validly signed app (the development
+build now has one) can remember “Always Allow”; an unsigned or broken bundle
+cannot.
 
 ## Consequences / implementation decisions
 
@@ -61,3 +67,21 @@ The app must request the keychain item at extraction time (one macOS password pr
 - WebKit-tab sign-ins are invisible. Surface the distinct "no cookies found for this site" message.
 - If the real keychain path turns out to be unsupported, v1 Yab support degrades to an explicit setup error; manual cookie files and native browser extraction remain.
 - Fixture tests generate a known key and both plaintext layouts so decryption is tested without touching the user's keychain or real cookies.
+- Netscape serialization keeps the leading dot on domain cookies
+  (`.example.com<TAB>TRUE`). Python's `MozillaCookieJar`, which yt-dlp uses,
+  asserts that the dot and the TRUE flag agree; omitting the dot made yt-dlp
+  reject the entire jar as invalid, which was the cause of Yab downloads
+  failing after a successful keychain read.
+
+## Verification against the installed Yab database
+
+On 2026-12-03 the reader was run against the live `space-…0001/Cookies`
+database with the real Keychain password:
+
+- 2,939 cookies in the database; 63 matched `www.youtube.com`.
+- All sampled `v10` values decrypted, including the 32-byte host-hash prefix.
+- The generated jar was accepted by the pinned yt-dlp and resolved a public
+  YouTube video in `--simulate` mode.
+- The failure was in serialization, not decryption: domain cookies were written
+  without the leading dot, so `MozillaCookieJar` raised `AssertionError` and
+  yt-dlp reported an invalid Netscape file.
