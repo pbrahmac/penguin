@@ -48,7 +48,7 @@ Planned cookie options:
 
 1. **None** — download without browser cookies.
 2. **Manual cookie file** — select a Netscape-format cookies file. Penguin works from a temporary copy and never modifies your file.
-3. **Browser extraction** — use yt-dlp's supported browser-cookie extraction. macOS may ask for your login password so the browser's cookies can be read, and Safari requires Full Disk Access.
+3. **Browser extraction** — use yt-dlp's supported browser-cookie extraction. Safari is the default browser choice; it requires Full Disk Access for Penguin in System Settings › Privacy & Security. Other browsers may ask for your login password.
 4. **Yab** — optional integration for users of the [Yab](https://github.com/yetanotherbrowser/yab) browser.
 
 **About Yab.** Yab can render pages with WebKit or Chromium. Penguin's Yab integration reads cookies from Yab's **Chromium** tabs only. If you signed in to a site in a WebKit tab, Penguin will not see that session; open the site in a Chromium tab and sign in there. Cookies from a brand-new sign-in may not be saved to disk by the browser right away, and session-only cookies may never be saved. Private spaces are not supported.

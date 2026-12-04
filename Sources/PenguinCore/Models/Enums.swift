@@ -108,8 +108,8 @@ public enum CookieMode: String, Codable, Sendable, CaseIterable, Identifiable {
 }
 
 public enum SupportedBrowser: String, Codable, Sendable, CaseIterable, Identifiable {
-    case chrome
     case safari
+    case chrome
     case firefox
     case edge
     case brave
@@ -139,7 +139,7 @@ public struct BrowserCookieSelection: Codable, Sendable, Equatable, Hashable {
     public var browser: SupportedBrowser
     public var profile: String?
 
-    public init(browser: SupportedBrowser = .chrome, profile: String? = nil) {
+    public init(browser: SupportedBrowser = .safari, profile: String? = nil) {
         self.browser = browser
         self.profile = profile
     }
