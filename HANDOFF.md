@@ -10,7 +10,7 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 - Phases 0–6 are implemented and tested; Phase 7 is implemented except for
   operations that need a Developer ID certificate, a hosted appcast, or a clean
   second Mac.
-- `swift build` passes. `swift test` passes 54 tests in 12 suites.
+- `swift build` passes. `swift test` passes 58 tests in 13 suites.
 - `./build.sh` produces `dist/Penguin.app` and verifies the bundle.
 - The real-download canary passes against a Creative Commons archive.org item.
 
@@ -39,7 +39,7 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 ```bash
 ./scripts/fetch-tools.sh          # one-time: download pinned yt-dlp/ffmpeg/ffprobe/deno
 swift build                       # debug build
-swift test                        # 54 fake-toolchain/unit tests, no network
+swift test                        # 58 fixture/fake-toolchain/unit tests, no network
 ./build.sh                        # release app in dist/Penguin.app
 open dist/Penguin.app             # menu-bar app
 

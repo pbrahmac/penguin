@@ -51,3 +51,20 @@ Postprocess records contain `status` (`started`/`finished`), `postprocessor`, an
 ## Re-verification
 
 Run `scripts/verify-yt-dlp-behavior.sh` (added in Phase 2) and the canary test before pinning a new yt-dlp release.
+
+## Refreshing the recorded fixtures
+
+`Tests/PenguinCoreTests/Fixtures/probe/archive-org-big-buck-bunny.json` and
+`Tests/PenguinCoreTests/Fixtures/run/*` were captured from the pinned build.
+After a version bump, refresh them deliberately:
+
+```bash
+./scripts/capture-fixtures.sh
+swift test --filter RealOutputFixtures
+```
+
+The script performs one real ~46 MB Creative Commons download with the same
+templates the app uses. `--newline` is required: without it yt-dlp writes
+progress records separated by carriage returns rather than new lines. The
+real-download canary re-checks these templates end to end, while the fixture
+tests guard the decoders when the network is unavailable.

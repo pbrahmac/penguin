@@ -1,0 +1,11 @@
+[generic] Extracting URL: notaurl
+ERROR: [generic] 'notaurl' is not a valid URL
+[archive.org] Extracting URL: https://archive.org/details/definitely-not-a-real-item-xyz
+[archive.org] definitely-not-a-real-item-xyz: Downloading webpage
+ERROR: [archive.org] definitely-not-a-real-item-xyz: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)
+[youtube] AAAAAAAAAAA: Downloading webpage
+[youtube] AAAAAAAAAAA: Downloading tv samsung player API JSON
+[youtube] AAAAAAAAAAA: Downloading visionos player API JSON
+ERROR: [youtube] AAAAAAAAAAA: This video is unavailable
+ERROR: unable to download video data: HTTP Error 403: Forbidden
+ERROR: Postprocessing: Conversion failed!
