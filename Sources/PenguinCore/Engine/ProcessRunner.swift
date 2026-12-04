@@ -217,7 +217,7 @@ public actor ProcessRunner {
         posix_spawn_file_actions_addclose(&fileActions, stdoutPipe[1])
         posix_spawn_file_actions_addclose(&fileActions, stderrPipe[1])
         if let workingDirectory = spec.workingDirectory {
-            posix_spawn_file_actions_addchdir_np(&fileActions, workingDirectory.path)
+            posix_spawn_file_actions_addchdir(&fileActions, workingDirectory.path)
         }
 
         var attributes: posix_spawnattr_t?
@@ -230,8 +230,8 @@ public actor ProcessRunner {
         posix_spawnattr_setflags(&attributes, flags)
         posix_spawnattr_setpgroup(&attributes, 0)
 
-        var argumentStrings = [spec.executable.path] + spec.arguments
-        var environmentStrings = spec.environment.map { "\($0.key)=\($0.value)" }.sorted()
+        let argumentStrings = [spec.executable.path] + spec.arguments
+        let environmentStrings = spec.environment.map { "\($0.key)=\($0.value)" }.sorted()
         var argumentPointers: [UnsafeMutablePointer<CChar>?] = argumentStrings.map { strdup($0) }
         var environmentPointers: [UnsafeMutablePointer<CChar>?] = environmentStrings.map { strdup($0) }
         argumentPointers.append(nil)

@@ -124,7 +124,12 @@ public enum ArgumentBuilder {
         )
     }
 
-    public static func versionCheckInvocation(executable: URL, paths: PenguinPaths, arguments: [String] = ["--version"]) -> DownloadInvocation {        DownloadInvocation(
+    public static func versionCheckInvocation(
+        executable: URL,
+        paths: PenguinPaths,
+        arguments: [String] = ["--version"]
+    ) -> DownloadInvocation {
+        DownloadInvocation(
             executable: executable,
             arguments: arguments,
             environment: childEnvironment(paths: paths),
