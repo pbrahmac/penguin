@@ -335,6 +335,20 @@ struct SettingsView: View {
                         .foregroundStyle(PenguinTheme.danger)
                 }
                 Toggle("Check for Penguin updates automatically", isOn: binding(\.automaticUpdateChecks))
+                HStack(spacing: 8) {
+                    Button("Check Now") { state.checkForUpdates() }
+                        .controlSize(.small)
+                    if !UpdateController.shared.isConfigured {
+                        Text("This development build has no update feed.")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    } else if let message = UpdateController.shared.statusMessage {
+                        Text(message)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
 
                 Divider().padding(.vertical, 2)
 
@@ -345,6 +359,8 @@ struct SettingsView: View {
                         .controlSize(.small)
                     Spacer()
                     Button("About Penguin") { state.showAbout() }
+                        .controlSize(.small)
+                    Button("Third-Party Notices") { state.showThirdPartyNotices() }
                         .controlSize(.small)
                 }
             }

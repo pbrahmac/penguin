@@ -10,6 +10,9 @@ let package = Package(
         .executable(name: "Penguin", targets: ["Penguin"]),
         .library(name: "PenguinCore", targets: ["PenguinCore"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1")
+    ],
     targets: [
         .target(
             name: "PenguinCore",
@@ -20,10 +23,16 @@ let package = Package(
         ),
         .executableTarget(
             name: "Penguin",
-            dependencies: ["PenguinCore"],
+            dependencies: [
+                "PenguinCore",
+                .product(name: "Sparkle", package: "Sparkle")
+            ],
             path: "Sources/Penguin",
             resources: [
                 .process("Resources")
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
         ),
         .executableTarget(

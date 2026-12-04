@@ -44,6 +44,12 @@
 	<string>Penguin can save downloads to an external drive you choose.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Penguin can save downloads to a network volume you choose.</string>
+	<key>SUFeedURL</key>
+	<string>__FEED_URL__</string>
+	<key>SUPublicEDKey</key>
+	<string>__PUBLIC_ED_KEY__</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

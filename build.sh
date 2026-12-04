@@ -18,6 +18,8 @@ SIGN=1
 OUTPUT="$ROOT/dist"
 VERSION="${VERSION:-0.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
+SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
+SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -50,10 +52,17 @@ CONTENTS="$APP/Contents"
 
 echo "▸ Assembling $APP"
 rm -rf "$APP"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Helpers/bin"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Helpers/bin" "$CONTENTS/Frameworks"
 
 cp "$BIN_PATH/Penguin" "$CONTENTS/MacOS/Penguin"
 chmod 755 "$CONTENTS/MacOS/Penguin"
+
+if [[ -d "$BIN_PATH/Sparkle.framework" ]]; then
+  cp -R "$BIN_PATH/Sparkle.framework" "$CONTENTS/Frameworks/Sparkle.framework"
+else
+  echo "error: Sparkle.framework missing from $BIN_PATH" >&2
+  exit 1
+fi
 
 # SwiftPM resources (used by Bundle.module if the app adds any).
 if [[ -d "$BIN_PATH/Penguin_Penguin.bundle" ]]; then
@@ -64,13 +73,30 @@ cp "$ROOT/Sources/Penguin/Resources/AppIcon.icns" "$CONTENTS/Resources/AppIcon.i
 
 # Pinned helpers. Keep the layout expected by DependencyManager.
 cp -R "$ROOT/Tools/yt-dlp" "$CONTENTS/Helpers/yt-dlp"
+
+# PyInstaller's onedir ZIP flattens the Python.framework version symlinks into
+# copies, which makes the framework unsealable. Restore the standard layout.
+PYTHON_FRAMEWORK="$CONTENTS/Helpers/yt-dlp/_internal/Python.framework"
+if [[ -d "$PYTHON_FRAMEWORK/Versions" ]]; then
+  framework_version="$(find "$PYTHON_FRAMEWORK/Versions" -maxdepth 1 -mindepth 1 -type d ! -name Current -exec basename {} \; | head -1)"
+  if [[ -n "$framework_version" ]]; then
+    rm -rf "$PYTHON_FRAMEWORK/Versions/Current" "$PYTHON_FRAMEWORK/Python" "$PYTHON_FRAMEWORK/Resources"
+    ln -s "$framework_version" "$PYTHON_FRAMEWORK/Versions/Current"
+    ln -s Versions/Current/Python "$PYTHON_FRAMEWORK/Python"
+    ln -s Versions/Current/Resources "$PYTHON_FRAMEWORK/Resources"
+  fi
+fi
+
 cp "$ROOT/Tools/bin/ffmpeg" "$CONTENTS/Helpers/bin/ffmpeg"
 cp "$ROOT/Tools/bin/ffprobe" "$CONTENTS/Helpers/bin/ffprobe"
 cp "$ROOT/Tools/bin/deno" "$CONTENTS/Helpers/bin/deno"
 chmod 755 "$CONTENTS/Helpers/bin/"*
 
 echo "▸ Writing Info.plist"
-sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD_NUMBER/g" \
+sed -e "s|__VERSION__|$VERSION|g" \
+    -e "s|__BUILD__|$BUILD_NUMBER|g" \
+    -e "s|__FEED_URL__|$SPARKLE_FEED_URL|g" \
+    -e "s|__PUBLIC_ED_KEY__|$SPARKLE_PUBLIC_ED_KEY|g" \
   "$ROOT/Packaging/Info.plist" > "$CONTENTS/Info.plist"
 
 printf 'APPL????' > "$CONTENTS/PkgInfo"

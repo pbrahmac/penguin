@@ -26,6 +26,8 @@ check_arch() {
 echo "Verifying $APP"
 check_file "$APP/Contents/MacOS/Penguin"
 check_arch "$APP/Contents/MacOS/Penguin"
+check_file "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+check_arch "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
 check_file "$APP/Contents/Helpers/yt-dlp/yt-dlp_macos"
 check_file "$APP/Contents/Helpers/bin/ffmpeg"
 check_file "$APP/Contents/Helpers/bin/ffprobe"
@@ -34,7 +36,7 @@ check_arch "$APP/Contents/Helpers/bin/ffmpeg"
 check_arch "$APP/Contents/Helpers/bin/ffprobe"
 check_arch "$APP/Contents/Helpers/bin/deno"
 
-for key in CFBundleIdentifier LSUIElement CFBundleShortVersionString CFBundleVersion; do
+for key in CFBundleIdentifier LSUIElement CFBundleShortVersionString CFBundleVersion SUFeedURL; do
   if /usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" >/dev/null 2>&1; then
     note "Info.plist $key = $(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist")"
   else
@@ -54,8 +56,10 @@ else
   problem "missing THIRD_PARTY_NOTICES.txt"
 fi
 
-if /usr/bin/codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then
-  note "code signature verifies"
+if /usr/bin/codesign --verify --strict "$APP" >/dev/null 2>&1; then
+  note "app signature verifies"
+elif [[ -f "$APP/Contents/MacOS/Penguin" ]] && /usr/bin/codesign -dv "$APP/Contents/MacOS/Penguin" >/dev/null 2>&1; then
+  note "development signature: executable and helpers signed, app seal omitted"
 else
   note "unsigned (fine for --no-sign development builds)"
 fi

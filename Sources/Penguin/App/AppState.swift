@@ -117,6 +117,10 @@ final class AppState {
         refreshLaunchAtLogin()
         refreshClipboardSuggestion()
         loadYabSpaces()
+        UpdateController.shared.configure(
+            automaticChecks: snapshot.settings.automaticUpdateChecks,
+            hasActiveWork: { [weak self] in self?.hasActiveWork ?? false }
+        )
     }
 
     private func observe(_ manager: DownloadManager) {
@@ -127,6 +131,7 @@ final class AppState {
                 switch event {
                 case .snapshot(let value):
                     self.snapshot = value
+                    UpdateController.shared.activeWorkChanged(value.activeJob != nil)
                 case .progress(let jobID, let progress):
                     if let index = self.snapshot.jobs.firstIndex(where: { $0.id == jobID }) {
                         self.snapshot.jobs[index].progress = progress
@@ -294,6 +299,7 @@ final class AppState {
         var updated = snapshot.settings
         mutation(&updated)
         snapshot.settings = updated
+        UpdateController.shared.setAutomaticChecks(updated.automaticUpdateChecks)
         Task { await manager?.setSettings(updated) }
     }
 
@@ -468,6 +474,23 @@ final class AppState {
 
     func showHistory() {
         HistoryWindowController.shared.show(state: self)
+    }
+
+    func checkForUpdates() {
+        UpdateController.shared.checkForUpdates()
+    }
+
+    func showThirdPartyNotices() {
+        let bundled = Bundle.main.resourceURL?.appendingPathComponent("THIRD_PARTY_NOTICES.txt")
+        let development = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Tools/manifest.json")
+        if let bundled, FileManager.default.fileExists(atPath: bundled.path) {
+            NSWorkspace.shared.open(bundled)
+        } else if FileManager.default.fileExists(atPath: development.path) {
+            showNotice("Third-party notices are generated into the app bundle by build.sh.")
+        } else {
+            showNotice("Third-party notices are not available in this build.")
+        }
     }
 
     func showAbout() {

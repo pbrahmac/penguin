@@ -1,0 +1,50 @@
+name: Bump yt-dlp
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC. Sites change during the week; this keeps the gap
+    # between an upstream fix and a Penguin release to days.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check and apply the bump
+        run: ./scripts/bump-yt-dlp.sh --apply
+
+      - name: Commit the change
+        id: commit
+        run: |
+          if git diff --quiet Tools/manifest.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="$(python3 -c 'import json; print(json.load(open("Tools/manifest.json"))["artifacts"]["ytDlp"]["version"])')"
+          git config user.name "penguin-bot"
+          git config user.email "penguin-bot@users.noreply.github.com"
+          git checkout -b "bump-yt-dlp-$version"
+          git add Tools/manifest.json Package.resolved
+          git commit -m "Bump yt-dlp to $version"
+          git push -u origin "bump-yt-dlp-$version"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Open (or update) the pull request
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.commit.outputs.version }}"
+          gh pr view "bump-yt-dlp-$version" >/dev/null 2>&1 || \
+            gh pr create \
+              --title "Bump yt-dlp to $version" \
+              --body "Automated dependency bump. The full test suite and the real-download canary passed before this PR was opened." \
+              --head "bump-yt-dlp-$version"

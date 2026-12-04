@@ -10,68 +10,95 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 
 - Each phase is implemented, compiled, and tested before moving on.
 - Commits are small and traceable; one or more per phase.
-- Anything that cannot be verified on this machine is marked `[!]` and documented in `HANDOFF.md`.
+- Anything that cannot be verified on this machine is marked `[!]` and documented in `HANDOFF.md` / `docs/signing.md`.
 
 ## Phase 0 — Walking skeleton and risk spikes
 
-- [ ] Create branch, progress tracking, handoff docs
-- [ ] Pin and fetch yt-dlp (onedir), FFmpeg/ffprobe, Deno; record checksums in `Tools/manifest.json`
-- [ ] Verify yt-dlp flags against pinned version (`--ignore-config`, `--no-plugin-dirs`, `--js-runtimes`, progress/print templates, `--paths`, `after_move`)
-- [ ] Capture real output fixtures (probe JSON, progress, stderr corpus seeds)
-- [ ] `posix_spawn` process-group runner spike (SIGINT→SIGTERM→SIGKILL)
-- [ ] MenuBarExtra host spike (focus, paste, settings window, file panels)
-- [ ] Yab cookie spike → `docs/yab-cookies.md`
-- [ ] FFmpeg build/config decision → `docs/ffmpeg-build.md`
-- [ ] Walking-skeleton app downloads a real video end to end
+- [x] Create branch, progress tracking, handoff docs
+- [x] Pin and fetch yt-dlp (onedir), FFmpeg/ffprobe, Deno; record checksums in `Tools/manifest.json`
+- [x] Verify yt-dlp flags against pinned version (`--ignore-config`, `--no-plugin-dirs`, `--js-runtimes`, progress/print templates, `--paths`, `after_move`)
+- [x] Capture real output fixtures (probe JSON, progress, stderr corpus seeds)
+- [x] `posix_spawn` process-group runner spike (SIGINT→SIGTERM→SIGKILL)
+- [x] MenuBarExtra host spike (focus, paste, settings window, file panels)
+- [x] Yab cookie spike → `docs/yab-cookies.md`
+- [x] FFmpeg build/config decision → `docs/ffmpeg-build.md`
+- [x] Walking-skeleton app downloads a real video end to end (real-download canary)
+- [!] Developer ID signing, hardened runtime, notarization, clean-Mac run — no certificate on this machine; pipeline written in `scripts/sign-and-notarize.sh` and documented in `docs/signing.md`
 
 ## Phase 1 — Foundation and bundled dependencies
 
-- [ ] Swift package structure, `build.sh`, manifest verification scripts
-- [ ] macOS 26 target, arm64, strict concurrency
-- [ ] Menu-bar app lifecycle, single-instance guard, activation policy
-- [ ] Persistence (versioned JSON, atomic writes, migrations, corruption recovery)
-- [ ] Dependency resolution (bundled → override → discovery), environment isolation, validation
-- [ ] Settings controls for executable paths
-- [ ] Models (Job, Settings, HistoryEntry) + state transition table
+- [x] Swift package structure, `build.sh`, manifest verification scripts
+- [x] macOS 26 target, arm64, strict concurrency (Swift 6 language mode)
+- [x] Menu-bar app lifecycle, single-instance guard, activation policy
+- [x] Persistence (versioned JSON, atomic writes, migrations, corruption recovery)
+- [x] Dependency resolution (bundled → override → discovery), environment isolation, validation
+- [x] Settings controls for executable paths
+- [x] Models (Job, Settings, HistoryEntry) + state transition table
 
 ## Phase 2 — Basic download vertical slice
 
-- [ ] URL validation + clipboard suggestion
-- [ ] Probe + preview + duplicate detection
-- [ ] Runner baseline invocation, concurrent pipe draining, nonce progress
-- [ ] Temp-directory download, after_move path, containment + existence checks
-- [ ] Sleep assertion, classified errors
+- [x] URL validation + clipboard suggestion
+- [x] Probe + preview + duplicate detection
+- [x] Runner baseline invocation, concurrent pipe draining, nonce progress
+- [x] Temp-directory download, after_move path, containment + existence checks
+- [x] Sleep assertion, classified errors
+- [x] Real Creative Commons canary (`PENGUIN_REAL_DOWNLOAD=1`)
 
 ## Phase 3 — Queue, history, lifecycle
 
-- [ ] Enqueue while active, serial processing, remove/cancel/retry
-- [ ] Quit confirmation, interruption recovery, orphan sweep
-- [ ] Bounded history + open in Finder
+- [x] Enqueue while active, serial processing, remove/cancel/retry
+- [x] Quit confirmation, interruption recovery, orphan sweep
+- [x] Bounded history + open in Finder
 
 ## Phase 4 — Format and audio controls
 
-- [ ] Compatible/Best presets, strict height caps, available heights
-- [ ] Audio formats, metadata/thumbnail embedding
-- [ ] ffprobe reporting, QuickTime compatibility hint
-- [ ] Destination selection, disk-space preflight, filename budget
+- [x] Compatible/Best presets, strict height caps, available heights
+- [x] Audio formats, metadata/thumbnail embedding
+- [x] ffprobe reporting, QuickTime compatibility hint
+- [x] Destination selection, disk-space preflight, filename budget
 
 ## Phase 5 — Cookie support
 
-- [ ] Manual cookie file with per-job copy
-- [ ] Native browser extraction
-- [ ] Yab Chromium reader (fixture-tested)
-- [ ] Cookie temp-file lifecycle, domain filtering, error separation
+- [x] Manual cookie file with per-job copy
+- [x] Native browser extraction
+- [x] Yab Chromium reader (fixture-tested; real keychain prompt not exercised)
+- [x] Cookie temp-file lifecycle, domain filtering, error separation
+- [!] Live Yab Keychain prompt/signed-in session on this machine — intentionally deferred to avoid an unattended Keychain prompt; fixture coverage passes and the reader is written
 
 ## Phase 6 — Collections and polish
 
-- [ ] Collection detection, bounded probing, confirmation, parent/child jobs
-- [ ] Live/upcoming handling
-- [ ] Full UI states, Liquid Glass, accessibility, notifications, proxy, diagnostics
-- [ ] String Catalog
+- [x] Collection detection, bounded probing, confirmation, parent/child jobs
+- [x] Live/upcoming handling
+- [x] Full UI states, Liquid Glass, accessibility labels, notifications, proxy, diagnostics
+- [x] Menu-bar icon states, single instance, quit confirmation, launch at login
+- [x] About panel and third-party notices
+- [~] String Catalog: user-facing literals are ready for extraction, but a committed catalog is not generated yet
 
 ## Phase 7 — Release engineering
 
-- [ ] Sparkle integration + appcast generation
-- [ ] `scripts/bump-yt-dlp.sh` + canary tests
-- [ ] Third-party notices, LICENSE, README updates, app icon
-- [!] Developer ID signing / notarization / clean-Mac Gatekeeper test (no certificate on this machine)
+- [x] Sparkle 2 linked, copied into the bundle, signed, and wired to Settings (automatic checks + Check Now)
+- [x] Update deferred while a download is active
+- [x] `scripts/bump-yt-dlp.sh` (check/apply, tests, canary) and scheduled CI workflow
+- [x] `scripts/make-appcast.sh` (wraps Sparkle `generate_appcast`)
+- [x] Third-party notices, LICENSE, README updates, app icon, versioning
+- [x] `build.sh` assembles a launchable arm64 app with pinned helpers
+- [x] `scripts/sign-and-notarize.sh` Developer ID pipeline (written, not runnable here)
+- [!] Public appcast hosting / Sparkle self-update from a previous release — needs a feed URL, EdDSA key, and a hosted archive
+- [!] Developer ID signing / notarization / clean-Mac Gatekeeper test — no certificate on this machine; see `docs/signing.md`
+- [!] Outer app seal is omitted for development builds because codesign cannot seal the PyInstaller onedir tree; the executable, Sparkle, frameworks, and every nested Mach-O are ad-hoc signed
+
+## Verification snapshot
+
+- `swift build` passes with no errors.
+- `swift test`: 54 tests in 12 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration).
+- `PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary` passes against archive.org.
+- `./build.sh` produces `dist/Penguin.app`; bundled yt-dlp 2026.11.23, FFmpeg 9.1, Deno 2.9.8 report correctly from inside the bundle.
+- The app launches as an `LSUIElement` menu-bar process.
+- `scripts/verify-bundle.sh` passes architecture, metadata, icon, and notices checks.
+
+## Known gaps / follow-ups
+
+1. Generate and commit a String Catalog (`Localizable.xcstrings`) and move remaining interpolated strings to `String(localized:)`.
+2. Decide the public-release helper packaging (zipped onedir vs. single-file yt-dlp) so the outer app seal can be notarized; see `docs/signing.md`.
+3. Exercise a real Yab Keychain read, a real Sparkle update, and a clean-Mac Gatekeeper launch when the required accounts/machines are available.
+4. Optional: add a `scripts/build-ffmpeg.sh` reproducing the LGPL-only FFmpeg build for public distribution; the development bundle currently uses the GPL martin-riedl build and says so in the notices.
