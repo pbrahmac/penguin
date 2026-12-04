@@ -87,9 +87,11 @@ The build requires Xcode with the macOS 26 SDK and Swift 6. From the repository 
 open dist/Penguin.app
 ```
 
-The tools are pinned in `Tools/manifest.json` and verified by
-`scripts/verify-tools.sh`. The app bundle contains yt-dlp, FFmpeg/ffprobe, Deno,
-and Sparkle; nothing else needs to be installed.
+The tools are pinned in `Tools/manifest.json`. `scripts/fetch-tools.sh`
+checks each download against its recorded SHA-256; `scripts/verify-tools.sh`
+then confirms the installed helpers are executable arm64 binaries. The app
+bundle contains yt-dlp, FFmpeg/ffprobe, Deno, and Sparkle; nothing else needs to
+be installed.
 
 Run the test suite with:
 

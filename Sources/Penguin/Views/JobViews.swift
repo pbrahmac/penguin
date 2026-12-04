@@ -451,6 +451,11 @@ struct FailureCard: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
+                if job.error?.kind == .extractorBroken {
+                    Button("Check for Update") { state.checkForUpdates() }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                }
                 if let action = job.error?.action, action == .useCookies {
                     Button(action.title) { state.showSettings() }
                         .buttonStyle(.link)
