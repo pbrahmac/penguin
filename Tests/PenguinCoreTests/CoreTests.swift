@@ -265,6 +265,13 @@ struct JobStateTests {
 
 @Suite("Cookies")
 struct CookieTests {
+    @Test func defaultsToSafariForBrowserCookies() {
+        let settings = Settings()
+        #expect(settings.browserCookies.browser == .safari)
+        #expect(SupportedBrowser.allCases.first == .safari)
+        #expect(settings.cookieMode == .none)
+    }
+
     @Test func netscapeRoundTrip() throws {
         let jar = NetscapeCookieJar(cookies: [
             NetscapeCookie(domain: ".example.com", includeSubdomains: true, path: "/", isSecure: true,

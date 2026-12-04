@@ -88,7 +88,7 @@ public actor CookieManager {
             let result = try YabCookieSource().validateAccess(spaceID: spaceID)
             return YabAccessCheck(
                 succeeded: true,
-                message: "Keychain access works. Read \(result.cookiesChecked) cookies from “\(result.space.name)”."
+                message: "Keychain access works. Decrypted \(result.cookiesChecked) sampled cookies from “\(result.space.name)”."
             )
         } catch let error as YabCookieError {
             return YabAccessCheck(succeeded: false, message: error.message)
