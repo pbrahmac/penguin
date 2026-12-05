@@ -6,12 +6,18 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 
 ## Current state
 
-- Branch: `deepseek-implementation` (based on `main`).
+- Branch: `main` (the implementation branch was merged in PR #1).
+- Released: `v0.1.1`, marked **Latest** on GitHub. The moving `latest` git tag
+  points at the same commit as the newest `vX.Y.Z` tag.
 - Phases 0–6 are implemented and tested; Phase 7 is implemented except for
   operations that need a Developer ID certificate, a hosted appcast, or a clean
   second Mac.
 - `swift build` passes. `swift test` passes 60 tests in 13 suites.
 - `./build.sh` produces `dist/Penguin.app` and verifies the bundle.
+- `./scripts/make-dmg.sh` produces a drag-to-Applications disk image and
+  verifies the mounted app.
+- The Dock icon is the same white SF Symbol bird as the menu bar, on the teal
+  gradient.
 - The real-download canary passes against a Creative Commons archive.org item.
 
 ## Machine constraints
@@ -52,6 +58,10 @@ PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary
 # Check for a new yt-dlp and update the manifest
 scripts/bump-yt-dlp.sh            # dry run
 scripts/bump-yt-dlp.sh --apply    # writes, fetches, tests, canaries
+
+# Release packaging
+scripts/make-dmg.sh               # dist/Penguin-<version>.dmg + SHA-256
+scripts/tag-release.sh 0.1.1      # v0.1.1 plus the moving `latest` tag
 ```
 
 ## Important invariants
@@ -102,6 +112,7 @@ scripts/bump-yt-dlp.sh --apply    # writes, fetches, tests, canaries
 - `README.md` — product behavior and scope.
 - `PROGRESS.md` — phase checklist and verification snapshot.
 - `docs/signing.md` — development signature, release pipeline, notarization.
+- `docs/releasing.md` — disk image, tags, GitHub release, and `latest` process.
 - `docs/yt-dlp-flags.md`, `docs/yab-cookies.md`, `docs/ffmpeg-build.md` — spikes.
 - `Sources/PenguinCore/Services/DownloadManager.swift` — queue/probe/download.
 - `Sources/Penguin/App/AppState.swift` — UI projection and actions.

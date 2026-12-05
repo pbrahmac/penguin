@@ -28,6 +28,20 @@ Penguin bundles compatible, version-pinned builds of [yt-dlp](https://github.com
 
 In Settings, you can optionally override the bundled tools by selecting your own `yt-dlp`, `ffmpeg`/`ffprobe`, and JavaScript-runtime executable paths. Choose **Automatic** to return to Penguin's bundled versions. Existing Homebrew or other user-managed installations can be used by selecting their paths manually, or through automatic discovery when the bundled tools are unavailable.
 
+## Installing a release
+
+Download `Penguin-<version>.dmg` from the [latest release](https://github.com/pbrahmac/penguin/releases/latest), open it, and drag **Penguin** into the **Applications** folder shown in the window.
+
+Penguin is not notarized. On first launch macOS may say the developer cannot be verified:
+
+1. Right-click **Penguin.app** in Applications and choose **Open**.
+2. Choose **Open** again in the dialog.
+3. If macOS still blocks it, run:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Penguin.app
+   ```
+
 ## Keeping up to date
 
 Sites change often, and yt-dlp is updated frequently to keep up. Penguin handles this by shipping frequent releases with a newer bundled yt-dlp, delivered through in-app updates ([Sparkle](https://sparkle-project.org/)). The bundled tools are never replaced silently outside of a signed Penguin update. If a download fails because a site has changed, Penguin will tell you and offer to check for an update.
@@ -85,7 +99,12 @@ The build requires Xcode with the macOS 26 SDK and Swift 6. From the repository 
 ./scripts/fetch-tools.sh     # download the pinned tools into Tools/
 ./build.sh                   # assemble dist/Penguin.app
 open dist/Penguin.app
+
+./scripts/make-dmg.sh        # optional: drag-to-Applications disk image
 ```
+
+The disk image needs `dmgbuild` (`python3 -m pip install --user dmgbuild`).
+The full release procedure is in [`docs/releasing.md`](docs/releasing.md).
 
 The tools are pinned in `Tools/manifest.json`. `scripts/fetch-tools.sh`
 checks each download against its recorded SHA-256; `scripts/verify-tools.sh`
