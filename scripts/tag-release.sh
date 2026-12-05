@@ -47,7 +47,7 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse '@{upstream}')" ]]; then
 fi
 
 git tag -a "$TAG" -m "Penguin $VERSION"
-git tag -fa latest -m "Latest Penguin release ($VERSION)" "$TAG" >/dev/null
+git tag -fa latest -m "Latest Penguin release ($VERSION)" "$TAG^{}" >/dev/null
 
 git push origin "$TAG"
 git push origin latest --force
