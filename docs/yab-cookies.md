@@ -46,9 +46,7 @@ All sampled rows had `encrypted_value` populated (`value` empty), with `v10`-sty
 
 ## Keychain
 
-A generic-password item named **`Yab Safe Storage`** exists in the login keychain. No "Yab Chromium Safe Storage" item was found. The reader uses:
-1. service `Yab Safe Storage` (primary), then
-2. an optional fallback list (`Chromium Safe Storage`, `Chrome Safe Storage`) only when explicitly allowed.
+A generic-password item named **`Yab Safe Storage`** exists in the login keychain. No "Yab Chromium Safe Storage" item was found. The reader uses only `Yab Safe Storage`; it deliberately does not fall back to another browser's key, which would produce indecipherable cookies and a misleading prompt.
 
 Key derivation (Chromium on macOS): `PBKDF2-HMAC-SHA1(password, "saltysalt", 1003 iterations, 16-byte key)`; AES-128-CBC with a 16-space IV. Newer Chromium prefixes the plaintext with a 32-byte SHA-256 host hash; detect by database meta version and/or plaintext layout.
 
