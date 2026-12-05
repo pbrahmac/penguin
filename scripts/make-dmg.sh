@@ -80,7 +80,7 @@ hdiutil detach "$MOUNT" >/dev/null
 trap - EXIT
 rmdir "$MOUNT"
 
-shasum -a 256 "$OUTPUT" > "$OUTPUT.sha256"
+(cd "$(dirname "$OUTPUT")" && shasum -a 256 "$(basename "$OUTPUT")") > "$OUTPUT.sha256"
 echo
 echo "✓ Built $OUTPUT ($(du -h "$OUTPUT" | cut -f1))"
 echo "  Version: $VERSION"
