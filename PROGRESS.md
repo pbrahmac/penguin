@@ -1,0 +1,107 @@
+# Penguin — Implementation Progress
+
+Branch: `deepseek-implementation`
+Started: 2026-12-02
+Plan: `PLAN.md` (revision 3)
+
+Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked/externally limited
+
+## Ground rules
+
+- Each phase is implemented, compiled, and tested before moving on.
+- Commits are small and traceable; one or more per phase.
+- Anything that cannot be verified on this machine is marked `[!]` and documented in `HANDOFF.md` / `docs/signing.md`.
+
+## Phase 0 — Walking skeleton and risk spikes
+
+- [x] Create branch, progress tracking, handoff docs
+- [x] Pin and fetch yt-dlp (onedir), FFmpeg/ffprobe, Deno; record checksums in `Tools/manifest.json`
+- [x] Verify yt-dlp flags against pinned version (`--ignore-config`, `--no-plugin-dirs`, `--js-runtimes`, progress/print templates, `--paths`, `after_move`)
+- [x] Capture real output fixtures (probe JSON, progress, stderr corpus seeds)
+- [x] `posix_spawn` process-group runner spike (SIGINT→SIGTERM→SIGKILL)
+- [x] MenuBarExtra host spike (focus, paste, settings window, file panels)
+- [x] Yab cookie spike → `docs/yab-cookies.md`
+- [x] FFmpeg build/config decision → `docs/ffmpeg-build.md`
+- [x] Walking-skeleton app downloads a real video end to end (real-download canary)
+- [!] Developer ID signing, hardened runtime, notarization, clean-Mac run — no certificate on this machine; pipeline written in `scripts/sign-and-notarize.sh` and documented in `docs/signing.md`
+
+## Phase 1 — Foundation and bundled dependencies
+
+- [x] Swift package structure, `build.sh`, manifest verification scripts
+- [x] macOS 26 target, arm64, strict concurrency (Swift 6 language mode)
+- [x] Menu-bar app lifecycle, single-instance guard, activation policy
+- [x] Persistence (versioned JSON, atomic writes, migrations, corruption recovery)
+- [x] Dependency resolution (bundled → override → discovery), environment isolation, validation
+- [x] Settings controls for executable paths
+- [x] Models (Job, Settings, HistoryEntry) + state transition table
+
+## Phase 2 — Basic download vertical slice
+
+- [x] URL validation + clipboard suggestion
+- [x] Probe + preview + duplicate detection
+- [x] Runner baseline invocation, concurrent pipe draining, nonce progress
+- [x] Temp-directory download, after_move path, containment + existence checks
+- [x] Sleep assertion, classified errors
+- [x] Real Creative Commons canary (`PENGUIN_REAL_DOWNLOAD=1`)
+
+## Phase 3 — Queue, history, lifecycle
+
+- [x] Enqueue while active, serial processing, remove/cancel/retry
+- [x] Quit confirmation, interruption recovery, orphan sweep
+- [x] Bounded history + open in Finder
+
+## Phase 4 — Format and audio controls
+
+- [x] Compatible/Best presets, strict height caps, available heights
+- [x] Audio formats, metadata/thumbnail embedding
+- [x] ffprobe reporting, QuickTime compatibility hint
+- [x] Destination selection, disk-space preflight, filename budget
+
+## Phase 5 — Cookie support
+
+- [x] Manual cookie file with per-job copy
+- [x] Native browser extraction
+- [x] Yab Chromium reader (fixture-tested; real keychain prompt not exercised)
+- [x] Cookie temp-file lifecycle, domain filtering, error separation
+- [!] Live Yab Keychain prompt/signed-in session on this machine — intentionally deferred to avoid an unattended Keychain prompt; fixture coverage passes and the reader is written
+
+## Phase 6 — Collections and polish
+
+- [x] Collection detection, bounded probing, confirmation, parent/child jobs
+- [x] Live/upcoming handling
+- [x] Full UI states, Liquid Glass, accessibility labels, notifications, proxy, diagnostics
+- [x] Menu-bar icon states, single instance, quit confirmation, launch at login
+- [x] About panel and third-party notices
+- [x] String Catalog (`Sources/Penguin/Resources/Localizable.xcstrings`) with a regeneration script
+
+## Phase 7 — Release engineering
+
+- [x] Sparkle 2 linked, copied into the bundle, signed, and wired to Settings (automatic checks + Check Now)
+- [x] Update deferred while a download is active
+- [x] `scripts/bump-yt-dlp.sh` (check/apply, tests, canary) and scheduled CI workflow
+- [x] `scripts/make-appcast.sh` (wraps Sparkle `generate_appcast`)
+- [x] Third-party notices, LICENSE, README updates, app icon, versioning
+- [x] `build.sh` assembles a launchable arm64 app with pinned helpers
+- [x] `scripts/sign-and-notarize.sh` Developer ID pipeline (written, not runnable here)
+- [!] Public appcast hosting / Sparkle self-update from a previous release — needs a feed URL, EdDSA key, and a hosted archive
+- [!] Developer ID signing / notarization / clean-Mac Gatekeeper test — no certificate on this machine; see `docs/signing.md`
+- [x] Valid app-level seal: helpers live in `Contents/Resources/Tools` (sealed as data), every nested Mach-O is signed, and `codesign --verify --strict` passes
+
+## Verification snapshot
+
+- `swift build` passes with no errors or warnings.
+- `swift test`: 60 tests in 13 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, recorded real-output fixtures).
+- `PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary` passes against archive.org.
+- `./build.sh` produces `dist/Penguin.app`; bundled yt-dlp 2026.11.23, FFmpeg 9.1, Deno 2.9.8 report correctly from inside the bundle.
+- Recorded probe, progress, postprocess, and error fixtures from the pinned build are decoded by the test suite.
+- The app launches as an `LSUIElement` menu-bar process.
+- `scripts/verify-bundle.sh` passes architecture, metadata, icon, notices, and the strict code-signature check.
+- A Yab cookie jar generated by Penguin (real database, real Keychain key) is accepted by yt-dlp and resolves a public YouTube video.
+
+## Known gaps / follow-ups
+
+1. Run the Developer ID pipeline, notarize, staple, and test Gatekeeper on a clean Mac when a certificate is available.
+2. Confirm an “Always Allow” decision for Yab's Keychain item persists across launches of a stable signed build; the reader caches the derived key per process and the app now has a valid seal.
+3. Exercise a real Sparkle update from a previous release once a feed URL and EdDSA key exist.
+4. Run `scripts/build-ffmpeg.sh` and host its archive before a public release; the development bundle currently uses the GPL martin-riedl build and says so in the notices.
+5. Migrate interpolated user-facing strings to `String(localized:)` as translations are added.

@@ -1,0 +1,4 @@
+fxpp {"status": "started", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio started"}
+fxpp {"status": "finished", "postprocessor": "ExtractAudio", "_default_template": "ExtractAudio finished"}
+fxpp {"status": "started", "postprocessor": "MoveFiles", "_default_template": "MoveFiles started"}
+fxpp {"status": "finished", "postprocessor": "MoveFiles", "_default_template": "MoveFiles finished"}

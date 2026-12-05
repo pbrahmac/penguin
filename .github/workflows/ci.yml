@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Unit and integration tests
+        run: swift test
+
+      - name: Fetch pinned tools
+        run: ./scripts/fetch-tools.sh
+
+      - name: Verify tools
+        run: ./scripts/verify-tools.sh
+
+      - name: Assemble the app
+        run: ./build.sh
+
+      - name: Real-download canary
+        env:
+          PENGUIN_REAL_DOWNLOAD: "1"
+        run: swift test --filter RealDownloadCanary

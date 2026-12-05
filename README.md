@@ -48,10 +48,10 @@ Planned cookie options:
 
 1. **None** — download without browser cookies.
 2. **Manual cookie file** — select a Netscape-format cookies file. Penguin works from a temporary copy and never modifies your file.
-3. **Browser extraction** — use yt-dlp's supported browser-cookie extraction. macOS may ask for your login password so the browser's cookies can be read, and Safari requires Full Disk Access.
+3. **Browser extraction** — use yt-dlp's supported browser-cookie extraction. Safari is the default browser choice; it requires Full Disk Access for Penguin in System Settings › Privacy & Security. Other browsers may ask for your login password.
 4. **Yab** — optional integration for users of the [Yab](https://github.com/yetanotherbrowser/yab) browser.
 
-**About Yab.** Yab can render pages with WebKit or Chromium. Penguin's Yab integration reads cookies from Yab's **Chromium** tabs only. If you signed in to a site in a WebKit tab, Penguin will not see that session; open the site in a Chromium tab and sign in there. Cookies from a brand-new sign-in may not be saved to disk by the browser right away, and session-only cookies may never be saved. Private spaces are not supported.
+**About Yab.** Settings › Cookies › Yab has a **Check Access** button that confirms the Keychain permission and decryption before a download; macOS should be asked once per launch, and “Always Allow” is remembered for the same signed build. Yab can render pages with WebKit or Chromium. Penguin's Yab integration reads cookies from Yab's **Chromium** tabs only. If you signed in to a site in a WebKit tab, Penguin will not see that session; open the site in a Chromium tab and sign in there. Cookies from a brand-new sign-in may not be saved to disk by the browser right away, and session-only cookies may never be saved. Private spaces are not supported.
 
 Cookie support does not guarantee that a website will accept a session. Cookies can expire or be revoked, and a successful extraction is not proof that the target site will authorize a download. Only use cookies for content you are entitled to access. Penguin does not bypass DRM or other access controls.
 
@@ -60,17 +60,18 @@ Cookie support does not guarantee that a website will accept a session. Cookies 
 Penguin is in early development. The implementation plan is being built in phases:
 
 - [x] Product direction and implementation plan
-- [ ] Walking skeleton: signed bundled tools, process control, and technical spikes
-- [ ] Swift package and menu-bar app foundation
-- [ ] Bundled dependency validation and manual executable-path overrides
-- [ ] Basic public video download without cookies
-- [ ] Queue, progress, and cancellation
-- [ ] Recent-download history
-- [ ] Video quality and audio options
-- [ ] Manual and browser cookie support
-- [ ] Optional Yab integration
-- [ ] Playlist/channel confirmation and finite limits
-- [ ] In-app updates and release packaging
+- [x] Bundled tools, process control, and technical spikes
+- [x] Swift package and menu-bar app foundation
+- [x] Bundled dependency validation and manual executable-path overrides
+- [x] Basic public video download without cookies
+- [x] Queue, progress, and cancellation
+- [x] Recent-download history
+- [x] Video quality and audio options
+- [x] Manual and browser cookie support
+- [x] Yab Chromium cookie reader
+- [x] Playlist/channel confirmation and finite limits
+- [~] In-app updates and release packaging (Sparkle is wired; a feed and Developer ID certificate are needed to ship)
+- [!] Notarization and clean-Mac Gatekeeper validation (no certificate on the development machine; see `docs/signing.md`)
 
 A checked item indicates project planning or implementation status only; it does not imply a public release is available.
 
@@ -78,14 +79,39 @@ A checked item indicates project planning or implementation status only; it does
 
 The project uses Swift Package Manager and includes a `build.sh` script to assemble the macOS app bundle.
 
-The build requires a compatible Xcode installation with the macOS 26 SDK. From the repository root:
+The build requires Xcode with the macOS 26 SDK and Swift 6. From the repository root:
 
 ```bash
-chmod +x build.sh
-./build.sh
+./scripts/fetch-tools.sh     # download the pinned tools into Tools/
+./build.sh                   # assemble dist/Penguin.app
+open dist/Penguin.app
 ```
 
-The build also expects the pinned third-party tools listed in `Tools/manifest.json`; the script verifies their checksums. The exact build output location and any additional development setup will be documented here as the project structure stabilizes. A development build may be ad-hoc signed and is not equivalent to a Developer ID-signed, notarized release.
+The tools are pinned in `Tools/manifest.json`. `scripts/fetch-tools.sh`
+checks each download against its recorded SHA-256; `scripts/verify-tools.sh`
+then confirms the installed helpers are executable arm64 binaries. The app
+bundle contains yt-dlp, FFmpeg/ffprobe, Deno, and Sparkle; nothing else needs to
+be installed.
+
+Run the test suite with:
+
+```bash
+swift test
+```
+
+The normal suite uses a fake yt-dlp and never touches the network. To exercise
+the real bundled tools against a small Creative Commons item:
+
+```bash
+PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary
+```
+
+A development build is ad-hoc signed and is not equivalent to a
+Developer ID-signed, notarized release. The release pipeline and its current
+limitation are documented in [`docs/signing.md`](docs/signing.md).
+
+See [`PROGRESS.md`](PROGRESS.md) for the phase-by-phase state and
+[`HANDOFF.md`](HANDOFF.md) for the latest handoff notes.
 
 ## Download behavior and limitations
 

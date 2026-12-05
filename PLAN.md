@@ -151,7 +151,7 @@ Penguin ships compatible, pinned builds of `yt-dlp`, `ffmpeg`/`ffprobe`, and a J
 **JavaScript runtime.**
 
 - Current yt-dlp relies on an external JavaScript runtime (Deno is the documented default) to solve YouTube challenges, plus a bundled challenge-solver component **[VERIFY against the pinned release: required runtime, minimum version, how to point yt-dlp at it, and whether the standalone build already includes the solver component]**.
-- Bundle a pinned, signed JS runtime in `Contents/Helpers` and pass it explicitly (the flag is `--js-runtimes` in recent releases **[VERIFY]**). Do not rely on a runtime found on `PATH`.
+- Bundle a pinned, signed JS runtime in `Contents/Resources/Tools` and pass it explicitly (the flag is `--js-runtimes` in recent releases **[VERIFY]**). Do not rely on a runtime found on `PATH`.
 - Account for the size and license of this runtime in §9.4. If a future yt-dlp release changes this requirement, the update (§9.1) must carry the change.
 
 **FFmpeg.**
@@ -162,7 +162,7 @@ Penguin ships compatible, pinned builds of `yt-dlp`, `ffmpeg`/`ffprobe`, and a J
 **Pinning and placement.**
 
 - Pin dependency versions for each Penguin release and record versions, source URLs, checksums, and license/build information in `Tools/manifest.json`.
-- Place executables in `Contents/Helpers` (and the yt-dlp onedir tree in `Contents/Helpers/yt-dlp/`). Resolve them with bundle APIs; never assume the current working directory or a source-tree-relative path.
+- Place executables in `Contents/Resources/Tools` (and the yt-dlp onedir tree in `Contents/Resources/Tools/yt-dlp/`). Resolve them with bundle APIs; never assume the current working directory or a source-tree-relative path.
 - Execute the bundled tools directly from the app bundle. Do not copy them into Application Support on first launch: keeping them in the signed bundle makes the app and its executable dependencies one release artifact and avoids a mutable-binary update mechanism.
 - Update bundled dependencies as part of a Penguin app release (§9.1). Do not silently self-update executable code independently of the signed app.
 
@@ -586,7 +586,7 @@ yt-dlp exit codes are coarse; classification depends on parsing stderr, which is
 
 - Build the release configuration for `arm64` with the macOS 26 deployment target.
 - Assemble a correctly structured `.app` bundle.
-- Include required SwiftPM resources, app icon, `Info.plist`, usage-description strings, `Tools/` helpers placed in `Contents/Helpers`, and Sparkle.
+- Include required SwiftPM resources, app icon, `Info.plist`, usage-description strings, `Tools/` helpers placed in `Contents/Resources/Tools`, and Sparkle.
 - Set bundle identifier, version, build number, minimum system version.
 - Verify the bundle contains the expected executables and resources, that every helper is `arm64`, and that dependency checksums match `Tools/manifest.json`.
 
