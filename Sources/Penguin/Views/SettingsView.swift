@@ -370,7 +370,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                 }
-                if let version = UpdateController.shared.updateAvailable {
+                if let version = UpdateController.shared.updateAvailable,
+                   UpdateController.shared.downloadURL != nil || UpdateController.shared.releasePageURL != nil {
                     Button("Download Penguin \(version)") {
                         state.openAvailableUpdate()
                     }
