@@ -4,7 +4,7 @@
 
 Penguin makes common media downloads easier to start and monitor without replacing yt-dlp or hiding the capabilities of the tool underneath.
 
-> **Early development:** Penguin is a personal tool in early development and is not a stable release. Features and setup instructions may change. It targets Apple Silicon Macs running macOS 26 (Tahoe) or later. It may be released as open source software later (see [License](#license)).
+> **Early development:** Penguin is a personal tool in early development and is not a stable release. Features and setup instructions may change. It targets Apple Silicon Macs running macOS 26 (Tahoe) or later. The source is public under AGPL-3.0-or-later (see [License](#license)).
 
 ## Why Penguin?
 
@@ -44,7 +44,11 @@ Penguin is not notarized. On first launch macOS may say the developer cannot be 
 
 ## Keeping up to date
 
-Sites change often, and yt-dlp is updated frequently to keep up. Penguin handles this by shipping frequent releases with a newer bundled yt-dlp, delivered through in-app updates ([Sparkle](https://sparkle-project.org/)). The bundled tools are never replaced silently outside of a signed Penguin update. If a download fails because a site has changed, Penguin will tell you and offer to check for an update.
+Sites change often, and yt-dlp is updated frequently to keep up, so Penguin ships releases with a newer bundled yt-dlp.
+
+**Settings › General › Check Now** compares Penguin's version with the newest release on [GitHub](https://github.com/pbrahmac/penguin/releases). When a newer release exists, Penguin says so and links to its DMG. Automatic checks run at launch unless you turn them off. If a download fails because a site has changed, Penguin also offers to check for an update.
+
+A future signed build can use [Sparkle](https://sparkle-project.org/) for in-app installation when an appcast and EdDSA key are configured. The bundled tools are never replaced silently outside of a signed Penguin update.
 
 ## Using Penguin
 
@@ -155,8 +159,8 @@ See [`PROGRESS.md`](PROGRESS.md) for the phase-by-phase state and
 
 ## Contributing
 
-Penguin is currently a personal project. If it is released as open source, issues and pull requests will be welcome, and the implementation plan in `PLAN.md` describes the intended scope and architecture.
+Penguin is currently a personal project, but its source is public. Issues and pull requests are welcome, and the implementation plan in `PLAN.md` describes the intended scope and architecture.
 
 ## License
 
-Penguin is intended to be licensed under the **GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)**. The `LICENSE` file and the notices for bundled third-party software (yt-dlp, FFmpeg, Sparkle, and the JavaScript runtime, each under its own license) will be added before any public release.
+Penguin is licensed under the **GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later)**. See `LICENSE` and `THIRD_PARTY_NOTICES.txt` for bundled third-party software (yt-dlp, FFmpeg, Sparkle, and the JavaScript runtime, each under its own license).

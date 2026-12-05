@@ -1,18 +1,27 @@
+import AppKit
 import Foundation
 import Observation
+import PenguinCore
 @preconcurrency import Sparkle
 
-/// Thin wrapper around Sparkle. Development builds have no feed URL or public
-/// key in Info.plist, so updates stay dormant rather than presenting a broken
-/// "Check Now" button.
+/// Update checks. Sparkle is used when a signed appcast is configured. Without
+/// one, Penguin compares its version with the latest public GitHub release, so
+/// "Check Now" still works for the unsigned builds published on GitHub.
 @MainActor
 @Observable
 final class UpdateController: NSObject {
     static let shared = UpdateController()
 
+    /// Sparkle has a feed URL and public key.
     private(set) var isConfigured = false
+    /// A GitHub release check is in flight.
+    private(set) var isChecking = false
     private(set) var statusMessage: String?
     private(set) var updateAvailable: String?
+    private(set) var releasePageURL: URL?
+    private(set) var downloadURL: URL?
+    /// `owner/name` for the public repository that publishes releases.
+    private(set) var githubRepository: String?
 
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var postponedInstall: InstallBox?
@@ -22,11 +31,15 @@ final class UpdateController: NSObject {
 
     func configure(automaticChecks: Bool, hasActiveWork: @escaping @MainActor () -> Bool) {
         self.hasActiveWork = hasActiveWork
+        githubRepository = Self.configuredRepository()
 
         let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String ?? ""
         let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
         guard !feed.isEmpty, !key.isEmpty, !feed.contains("__") else {
             isConfigured = false
+            if automaticChecks {
+                Task { await checkGitHub(interactive: false) }
+            }
             return
         }
 
@@ -49,15 +62,24 @@ final class UpdateController: NSObject {
 
     func setAutomaticChecks(_ enabled: Bool) {
         controller?.updater.automaticallyChecksForUpdates = enabled
+        if enabled, !isConfigured, !isChecking {
+            Task { await checkGitHub(interactive: false) }
+        }
     }
 
     func checkForUpdates() {
-        guard let controller else {
-            statusMessage = "This development build has no update feed. Set SPARKLE_FEED_URL and SPARKLE_PUBLIC_ED_KEY when building a release."
+        if let controller {
+            statusMessage = nil
+            controller.checkForUpdates(nil)
             return
         }
-        statusMessage = nil
-        controller.checkForUpdates(nil)
+        Task { await checkGitHub(interactive: true) }
+    }
+
+    /// Opens the release page, or the attached disk image if there is one.
+    func openAvailableRelease() {
+        guard let url = downloadURL ?? releasePageURL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     /// Called whenever the manager's active-work state changes. If an update
@@ -67,6 +89,74 @@ final class UpdateController: NSObject {
         guard !active, let box = postponedInstall else { return }
         postponedInstall = nil
         box.install()
+    }
+
+    // MARK: - GitHub releases
+
+    private func checkGitHub(interactive: Bool) async {
+        guard !isChecking else { return }
+        guard let repository = githubRepository else {
+            statusMessage = "This build has no GitHub repository configured for update checks."
+            return
+        }
+
+        isChecking = true
+        statusMessage = "Checking GitHub releases…"
+        updateAvailable = nil
+        releasePageURL = nil
+        downloadURL = nil
+        defer { isChecking = false }
+
+        let client = GitHubReleaseClient(repository: repository)
+        do {
+            let release = try await client.latestRelease(userAgent: "Penguin/\(currentVersion)")
+            guard !release.isDraft, !release.isPrerelease else {
+                statusMessage = "Penguin is up to date."
+                return
+            }
+
+            if ReleaseVersion.isNewer(release.version, than: currentVersion) {
+                updateAvailable = release.version
+                releasePageURL = release.htmlURL
+                downloadURL = release.diskImage?.browserDownloadURL ?? release.htmlURL
+                statusMessage = "Penguin \(release.version) is available."
+                if interactive {
+                    presentUpdateAlert(version: release.version)
+                }
+            } else {
+                statusMessage = "Penguin is up to date. Latest release: \(release.version)."
+            }
+        } catch is CancellationError {
+            statusMessage = nil
+        } catch {
+            statusMessage = "Update check failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func presentUpdateAlert(version: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Penguin \(version) is available"
+        alert.informativeText = "Download the new version from GitHub, quit Penguin, and replace it in Applications."
+        alert.addButton(withTitle: "View Release")
+        alert.addButton(withTitle: "Later")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            openAvailableRelease()
+        }
+    }
+
+    private var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+
+    private static func configuredRepository() -> String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "PenguinGitHubRepository") as? String else {
+            return nil
+        }
+        let repository = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !repository.isEmpty, !repository.contains("__") else { return nil }
+        return repository
     }
 }
 

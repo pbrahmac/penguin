@@ -50,6 +50,8 @@
 	<string>__PUBLIC_ED_KEY__</string>
 	<key>SUEnableAutomaticChecks</key>
 	<false/>
+	<key>PenguinGitHubRepository</key>
+	<string>pbrahmac/penguin</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

@@ -36,7 +36,7 @@ check_arch "$APP/Contents/Resources/Tools/bin/ffmpeg"
 check_arch "$APP/Contents/Resources/Tools/bin/ffprobe"
 check_arch "$APP/Contents/Resources/Tools/bin/deno"
 
-for key in CFBundleIdentifier LSUIElement CFBundleShortVersionString CFBundleVersion SUFeedURL; do
+for key in CFBundleIdentifier LSUIElement CFBundleShortVersionString CFBundleVersion SUFeedURL PenguinGitHubRepository; do
   if /usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" >/dev/null 2>&1; then
     note "Info.plist $key = $(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist")"
   else

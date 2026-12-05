@@ -347,18 +347,34 @@ struct SettingsView: View {
                 }
                 Toggle("Check for Penguin updates automatically", isOn: binding(\.automaticUpdateChecks))
                 HStack(spacing: 8) {
-                    Button("Check Now") { state.checkForUpdates() }
-                        .controlSize(.small)
-                    if !UpdateController.shared.isConfigured {
-                        Text("This development build has no update feed.")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    } else if let message = UpdateController.shared.statusMessage {
-                        Text(message)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                    Button(UpdateController.shared.isChecking ? "Checking…" : "Check Now") {
+                        state.checkForUpdates()
                     }
+                    .controlSize(.small)
+                    .disabled(UpdateController.shared.isChecking)
+
+                    if UpdateController.shared.isChecking {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if !UpdateController.shared.isConfigured,
+                              let repository = UpdateController.shared.githubRepository {
+                        Text("Uses github.com/\(repository)/releases.")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !UpdateController.shared.isChecking,
+                   let message = UpdateController.shared.statusMessage {
+                    Text(message)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+                if let version = UpdateController.shared.updateAvailable {
+                    Button("Download Penguin \(version)") {
+                        state.openAvailableUpdate()
+                    }
+                    .controlSize(.small)
                 }
 
                 Divider().padding(.vertical, 2)

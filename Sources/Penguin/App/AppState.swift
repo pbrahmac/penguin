@@ -493,6 +493,10 @@ final class AppState {
         UpdateController.shared.checkForUpdates()
     }
 
+    func openAvailableUpdate() {
+        UpdateController.shared.openAvailableRelease()
+    }
+
     func showThirdPartyNotices() {
         let bundled = Bundle.main.resourceURL?.appendingPathComponent("THIRD_PARTY_NOTICES.txt")
         let development = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -526,7 +530,7 @@ final class AppState {
 
 enum AppInfo {
     static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
     }
 
     static var buildNumber: String {

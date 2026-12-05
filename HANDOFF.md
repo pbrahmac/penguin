@@ -7,12 +7,17 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 ## Current state
 
 - Branch: `main` (the implementation branch was merged in PR #1).
-- Released: `v0.1.1`, marked **Latest** on GitHub. The moving `latest` git tag
+- Repository visibility: **public**.
+- Released: `v0.1.2`, marked **Latest** on GitHub. The moving `latest` git tag
   points at the same commit as the newest `vX.Y.Z` tag.
+- **Check Now** compares the app version with
+  `https://api.github.com/repos/pbrahmac/penguin/releases/latest` when Sparkle
+  has no feed. It reports the new version and opens the DMG; automatic checks
+  run at launch. Sparkle remains the path for signed in-app installation.
 - Phases 0–6 are implemented and tested; Phase 7 is implemented except for
   operations that need a Developer ID certificate, a hosted appcast, or a clean
   second Mac.
-- `swift build` passes. `swift test` passes 60 tests in 13 suites.
+- `swift build` passes. `swift test` passes 63 tests in 14 suites.
 - `./build.sh` produces `dist/Penguin.app` and verifies the bundle.
 - `./scripts/make-dmg.sh` produces a drag-to-Applications disk image and
   verifies the mounted app.
@@ -42,6 +47,9 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 3. **Scope:** build the full app; document everything externally limited.
 4. **Testing:** real, small, public/Creative Commons downloads are allowed.
 5. **Git:** commit per phase, split into feature commits when a phase is large.
+6. **Repository visibility:** public, so unsigned builds can check GitHub
+   releases anonymously. Making it private again breaks **Check Now** unless a
+   Sparkle appcast is configured.
 
 ## How to build, test, and run
 

@@ -76,11 +76,17 @@ Prerequisites that do not exist on this machine:
 - A second Mac (or VM) with no development tools, to confirm Gatekeeper opens
   the notarized build and that every bundled helper runs under it.
 
-## Sparkle updates
+## Updates
 
-Development builds have an empty `SUFeedURL` and `SUPublicEDKey`, so the updater
-stays dormant and **Check Now** explains that no feed is configured. Release
-builds pass:
+When `SUFeedURL` and `SUPublicEDKey` are both set, Penguin uses Sparkle for
+signed in-app updates. If either is missing, **Check Now** falls back to the
+public GitHub Releases API and compares the app's version with the latest
+release; it links to the DMG rather than installing it. That is how the current
+unsigned builds update. The repository name comes from
+`PenguinGitHubRepository` in `Info.plist` (`pbrahmac/penguin`), and the
+repository must stay public for anonymous checks.
+
+Release builds with Sparkle pass:
 
 ```bash
 SPARKLE_FEED_URL=https://example.com/appcast.xml \

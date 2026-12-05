@@ -86,6 +86,22 @@ gh release create v0.1.1 \
 A non-prerelease release is what gives GitHub's **Latest** badge. Do not create
 a `latest` *GitHub release*; the moving `latest` **git tag** is the extra marker.
 
+## Update checks and the repository
+
+The app's **Check Now** button queries
+`https://api.github.com/repos/pbrahmac/penguin/releases/latest` when no Sparkle
+feed is configured. GitHub's `/latest` endpoint ignores drafts and pre-releases,
+and the app compares the tag (`v0.1.2`) with its own
+`CFBundleShortVersionString` numerically.
+
+For anonymous update checks to work, the repository must remain **public**. If
+it becomes private again, either restore public visibility or configure a
+Sparkle appcast (see `docs/signing.md`). A release is not offered to the app
+until it is published as a non-prerelease, so publish promptly after tagging.
+
+After publishing, open **Settings › General** in the previous build and press
+**Check Now** to confirm it offers the new version.
+
 ## Release checklist
 
 - [ ] Version and build number bumped and committed.
@@ -96,6 +112,7 @@ a `latest` *GitHub release*; the moving `latest` **git tag** is the extra marker
 - [ ] `scripts/tag-release.sh` pushed `vX.Y.Z` and `latest`.
 - [ ] GitHub release has the DMG, checksum, notices, and unsigned instructions.
 - [ ] Release is marked **Latest** and is not a pre-release.
+- [ ] The previous build's **Check Now** finds the new release (repository public).
 
 ## Known external limitations
 
