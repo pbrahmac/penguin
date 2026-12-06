@@ -26,11 +26,24 @@ final class UpdateController: NSObject {
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var postponedInstall: InstallBox?
     @ObservationIgnored private var hasActiveWork: @MainActor () -> Bool = { false }
+    @ObservationIgnored private var notifyUpdates: @MainActor () -> Bool = { false }
+    @ObservationIgnored private var automaticChecksEnabled = false
+    @ObservationIgnored private var periodicCheckTask: Task<Void, Never>?
+
+    /// GitHub's API is cheap, but once a day is plenty for release checks.
+    private static let checkInterval: Duration = .seconds(24 * 60 * 60)
+    private static let notifiedVersionKey = "PenguinNotifiedUpdateVersion"
 
     private override init() { super.init() }
 
-    func configure(automaticChecks: Bool, hasActiveWork: @escaping @MainActor () -> Bool) {
+    func configure(
+        automaticChecks: Bool,
+        hasActiveWork: @escaping @MainActor () -> Bool,
+        notifyUpdates: @escaping @MainActor () -> Bool
+    ) {
         self.hasActiveWork = hasActiveWork
+        self.notifyUpdates = notifyUpdates
+        automaticChecksEnabled = automaticChecks
         githubRepository = Self.configuredRepository()
 
         let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String ?? ""
@@ -38,6 +51,7 @@ final class UpdateController: NSObject {
         guard !feed.isEmpty, !key.isEmpty, !feed.contains("__") else {
             isConfigured = false
             if automaticChecks {
+                startPeriodicChecks()
                 Task { await checkGitHub(interactive: false) }
             }
             return
@@ -61,9 +75,18 @@ final class UpdateController: NSObject {
     }
 
     func setAutomaticChecks(_ enabled: Bool) {
+        let wasEnabled = automaticChecksEnabled
+        automaticChecksEnabled = enabled
         controller?.updater.automaticallyChecksForUpdates = enabled
-        if enabled, !isConfigured, !isChecking {
-            Task { await checkGitHub(interactive: false) }
+
+        guard !isConfigured else { return }
+        if enabled {
+            startPeriodicChecks()
+            if !wasEnabled, !isChecking {
+                Task { await checkGitHub(interactive: false) }
+            }
+        } else {
+            stopPeriodicChecks()
         }
     }
 
@@ -102,15 +125,13 @@ final class UpdateController: NSObject {
 
         isChecking = true
         statusMessage = "Checking GitHub releases…"
-        updateAvailable = nil
-        releasePageURL = nil
-        downloadURL = nil
         defer { isChecking = false }
 
         let client = GitHubReleaseClient(repository: repository)
         do {
             let release = try await client.latestRelease(userAgent: "Penguin/\(currentVersion)")
             guard !release.isDraft, !release.isPrerelease else {
+                clearAvailableUpdate()
                 statusMessage = "Penguin is up to date."
                 return
             }
@@ -122,15 +143,56 @@ final class UpdateController: NSObject {
                 statusMessage = "Penguin \(release.version) is available."
                 if interactive {
                     presentUpdateAlert(version: release.version)
+                } else {
+                    announceUpdate(version: release.version)
                 }
             } else {
+                clearAvailableUpdate()
                 statusMessage = "Penguin is up to date. Latest release: \(release.version)."
             }
         } catch is CancellationError {
             statusMessage = nil
         } catch {
+            // Keep any update already found; a transient network failure should
+            // not make the menu-bar indicator disappear.
             statusMessage = "Update check failed: \(error.localizedDescription)"
         }
+    }
+
+    private func clearAvailableUpdate() {
+        updateAvailable = nil
+        releasePageURL = nil
+        downloadURL = nil
+    }
+
+    /// Background checks get one notification per version. Manual checks show
+    /// an alert instead, and the menu-bar icon is always updated.
+    private func announceUpdate(version: String) {
+        guard notifyUpdates(), NotificationService.shared.isAuthorized else { return }
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: Self.notifiedVersionKey) != version else { return }
+        defaults.set(version, forKey: Self.notifiedVersionKey)
+        NotificationService.shared.notify(
+            title: "Penguin \(version) is available",
+            body: "Open Penguin and choose Download Penguin \(version) to get the update."
+        )
+    }
+
+    private func startPeriodicChecks() {
+        periodicCheckTask?.cancel()
+        guard !isConfigured, githubRepository != nil else { return }
+        periodicCheckTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.checkInterval)
+                guard !Task.isCancelled, let self else { return }
+                await self.checkGitHub(interactive: false)
+            }
+        }
+    }
+
+    private func stopPeriodicChecks() {
+        periodicCheckTask?.cancel()
+        periodicCheckTask = nil
     }
 
     private func presentUpdateAlert(version: String) {

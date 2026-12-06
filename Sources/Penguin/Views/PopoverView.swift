@@ -13,6 +13,10 @@ struct PopoverView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     URLInputView()
 
+                    if let version = UpdateController.shared.updateAvailable {
+                        updateBanner(version)
+                    }
+
                     if let notice = state.notice {
                         NoticeBanner(text: notice)
                     }
@@ -97,6 +101,34 @@ struct PopoverView: View {
             return "\(state.jobs.filter { $0.state == .queued }.count) queued"
         }
         return "Ready"
+    }
+
+    // MARK: - Update
+
+    private func updateBanner(_ version: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(PenguinTheme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Penguin \(version) is available")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("Download the new version, then replace the app in Applications.")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Button("Download") { state.openAvailableUpdate() }
+                .buttonStyle(.borderedProminent)
+                .tint(PenguinTheme.accent)
+                .controlSize(.small)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(PenguinTheme.accent.opacity(0.10))
+        )
     }
 
     // MARK: - Pending cards

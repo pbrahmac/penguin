@@ -24,6 +24,8 @@ final class AppState {
     var notificationsAuthorized = false
     var notificationsDenied = false
     var launchAtLoginError: String?
+    var partialDownloads = PartialDownloadSummary()
+    var isFlushingPartials = false
 
     @ObservationIgnored var manager: DownloadManager?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
@@ -88,6 +90,7 @@ final class AppState {
             default: break
             }
         }
+        if UpdateController.shared.updateAvailable != nil { return "arrow.triangle.2.circlepath" }
         if jobs.contains(where: { $0.state == .queued }) { return "clock" }
         return "bird"
     }
@@ -97,6 +100,9 @@ final class AppState {
             return "Penguin, \(active.state.title)"
         }
         if jobs.contains(where: { $0.state == .failed }) { return "Penguin, attention needed" }
+        if let version = UpdateController.shared.updateAvailable {
+            return "Penguin, update \(version) available"
+        }
         if jobs.contains(where: { $0.state == .queued }) { return "Penguin, downloads queued" }
         return "Penguin"
     }
@@ -112,6 +118,7 @@ final class AppState {
         self.manager = manager
         snapshot = await manager.snapshot()
         isReady = true
+        refreshPartialDownloads()
         observe(manager)
         await NotificationService.shared.refreshAuthorization()
         notificationsAuthorized = NotificationService.shared.isAuthorized
@@ -121,7 +128,8 @@ final class AppState {
         loadYabSpaces()
         UpdateController.shared.configure(
             automaticChecks: snapshot.settings.automaticUpdateChecks,
-            hasActiveWork: { [weak self] in self?.hasActiveWork ?? false }
+            hasActiveWork: { [weak self] in self?.hasActiveWork ?? false },
+            notifyUpdates: { [weak self] in self?.settings.notifyForUpdates ?? false }
         )
     }
 
@@ -151,6 +159,7 @@ final class AppState {
     }
 
     private func handleFinished(_ finished: FinishedJob) {
+        refreshPartialDownloads()
         guard finished.outcome == .completed || finished.outcome == .completedWithFailures else { return }
         guard settings.notificationsEnabled, notificationsAuthorized else { return }
         let body: String
@@ -256,19 +265,29 @@ final class AppState {
             } else {
                 await manager?.cancel(jobID: job.id)
             }
+            refreshPartialDownloads()
         }
     }
 
     func remove(_ job: Job) {
-        Task { await manager?.remove(jobID: job.id) }
+        Task {
+            await manager?.remove(jobID: job.id)
+            refreshPartialDownloads()
+        }
     }
 
     func retry(_ job: Job) {
-        Task { await manager?.retry(jobID: job.id) }
+        Task {
+            await manager?.retry(jobID: job.id)
+            refreshPartialDownloads()
+        }
     }
 
     func clearFinished() {
-        Task { await manager?.clearFinished() }
+        Task {
+            await manager?.clearFinished()
+            refreshPartialDownloads()
+        }
     }
 
     func expandPlaylist(job: Job, limit: Int = 10) {
@@ -303,6 +322,36 @@ final class AppState {
         snapshot.settings = updated
         UpdateController.shared.setAutomaticChecks(updated.automaticUpdateChecks)
         Task { await manager?.setSettings(updated) }
+    }
+
+    func refreshPartialDownloads() {
+        Task {
+            partialDownloads = await manager?.partialDownloadSummary() ?? PartialDownloadSummary()
+        }
+    }
+
+    func flushPartialDownloads() {
+        guard let manager, !partialDownloads.isEmpty else { return }
+        let summary = partialDownloads
+        let bytes = ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Clear stored partial downloads?"
+        alert.informativeText = "This removes \(summary.count) unfinished download\(summary.count == 1 ? "" : "s") (\(bytes)). Finished downloads are not affected, and a running download is left alone. Future retries will start from the beginning."
+        alert.addButton(withTitle: "Clear Partial Downloads")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        isFlushingPartials = true
+        Task {
+            let removed = await manager.flushPartials()
+            partialDownloads = await manager.partialDownloadSummary()
+            isFlushingPartials = false
+            showNotice(removed > 0
+                ? "Cleared \(removed) stored partial download\(removed == 1 ? "" : "s")."
+                : "There were no stored partial downloads to clear.")
+        }
     }
 
     func chooseDestinationFolder() {

@@ -105,6 +105,7 @@ public actor DownloadManager {
     private let store: Store
     private let cookieManager: CookieManager
     private let sweeper: OrphanSweeper
+    private let partialStore: PartialDownloadStore
     private let sleepAssertion = SleepAssertion()
 
     private var settings: Settings
@@ -125,6 +126,8 @@ public actor DownloadManager {
 
     private var isLoopRunning = false
     private var isShuttingDown = false
+    private var partialMaintenanceTask: Task<Void, Never>?
+    private var pendingAutomaticRetries: [UUID: Task<Void, Never>] = [:]
     private var lastNotice: String?
 
     private init(
@@ -145,6 +148,7 @@ public actor DownloadManager {
         self.history = history
         self.cookieManager = CookieManager(paths: paths)
         self.sweeper = OrphanSweeper(paths: paths)
+        self.partialStore = PartialDownloadStore(paths: paths)
         let (stream, continuation) = AsyncStream<ManagerEvent>.makeStream(bufferingPolicy: .bufferingNewest(64))
         self.events = stream
         self.continuation = continuation
@@ -175,13 +179,16 @@ public actor DownloadManager {
         await manager.refreshDependencies()
         await manager.publish()
         await manager.startQueue()
+        await manager.startPartialMaintenance()
         return manager
     }
 
     private func recoverInterrupted(queue: inout QueueEnvelope) async {
         let sweeper = self.sweeper
         _ = sweeper.sweep()
-        sweeper.sweepTemporaryDirectories()
+        // Keep directories that still belong to a queued or finished job so a
+        // retry can resume. Unknown directories and expired partials are swept.
+        sweeper.sweepTemporaryDirectories(keeping: Set(jobs.map(\.tempDirectoryName)))
 
         let now = Date()
         var changed = false
@@ -467,7 +474,7 @@ public actor DownloadManager {
         case .queued, .awaitingConfirmation:
             _ = transition(&jobs[index], to: .cancelled)
             jobs[index].error = .make(.cancelled)
-            cleanupArtifacts(jobID: jobID)
+            clearRunArtifacts(jobID: jobID)
             await persistQueue()
             await publish()
         case .probing:
@@ -496,7 +503,7 @@ public actor DownloadManager {
                 jobs[childIndex].error = .make(.cancelled)
                 jobs[childIndex].finishedAt = Date()
             }
-            cleanupArtifacts(jobID: parentID)
+            clearRunArtifacts(jobID: parentID)
             await persistQueue()
             await publish()
             return
@@ -526,18 +533,23 @@ public actor DownloadManager {
             return
         }
         if jobID == activeJobID { return }
+        let removed = jobs.filter { $0.id == jobID || $0.parentID == jobID }
+        for removedJob in removed { cancelAutomaticRetry(for: removedJob.id) }
         jobs.removeAll { $0.id == jobID || $0.parentID == jobID }
         duplicateMatches[jobID] = nil
         diskChecks[jobID] = nil
         pendingCollectionEntries[jobID] = nil
         probeCache[jobID] = nil
-        cleanupArtifacts(jobID: jobID)
+        removeUnusedPartials(for: removed)
         await persistQueue()
         await publish()
     }
 
     public func clearFinished() async {
+        let removed = jobs.filter { $0.state.isTerminal && $0.id != activeJobID }
+        for job in removed { cancelAutomaticRetry(for: job.id) }
         jobs.removeAll { $0.state.isTerminal && $0.id != activeJobID }
+        removeUnusedPartials(for: removed)
         await persistQueue()
         await publish()
     }
@@ -547,13 +559,15 @@ public actor DownloadManager {
     @discardableResult
     public func retry(jobID: UUID) async -> UUID? {
         guard let job = jobs.first(where: { $0.id == jobID }) else { return nil }
+        cancelAutomaticRetry(for: jobID)
         var copy = Job(
             urlString: job.urlString,
             kind: job.kind == .collection ? .collection : .single,
             mode: job.mode,
             preset: job.preset,
             maxHeight: job.maxHeight,
-            audioFormat: job.audioFormat
+            audioFormat: job.audioFormat,
+            tempDirectoryName: job.tempDirectoryName
         )
         copy.title = job.title
         copy.uploader = job.uploader
@@ -625,8 +639,13 @@ public actor DownloadManager {
             jobs[index].error = .make(.interrupted)
             jobs[index].finishedAt = Date()
             jobs[index].updatedAt = Date()
-            cleanupArtifacts(jobID: activeJobID)
+            // Keep the partial files so the next launch can resume.
+            clearRunArtifacts(jobID: activeJobID)
         }
+        partialMaintenanceTask?.cancel()
+        partialMaintenanceTask = nil
+        for task in pendingAutomaticRetries.values { task.cancel() }
+        pendingAutomaticRetries.removeAll()
         self.activeJobID = nil
         await persistQueue()
         await publish()
@@ -885,7 +904,7 @@ public actor DownloadManager {
             proxy: proxy.urlString
         )
 
-        let tempDirectory = paths.jobTempDirectory(jobID: jobID)
+        let tempDirectory = paths.jobTempDirectory(name: jobs[index].tempDirectoryName)
         do {
             try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tempDirectory.path)
@@ -975,14 +994,14 @@ public actor DownloadManager {
             jobs[index].state = .interrupted
             jobs[index].error = .make(.interrupted)
             jobs[index].finishedAt = Date()
-            cleanupArtifacts(jobID: jobID)
+            clearRunArtifacts(jobID: jobID)
             await persistQueue()
             await publish()
             return
         }
         if exit.wasCancelled || jobs[index].state == .cancelling {
             markCancelled(jobID: jobID)
-            cleanupArtifacts(jobID: jobID)
+            clearRunArtifacts(jobID: jobID)
             await finalize(jobID: jobID)
             return
         }
@@ -992,7 +1011,7 @@ public actor DownloadManager {
                 stderrLines: jobs[index].warnings + lastStderrLines
             ) ?? .make(.unknown, detail: lastStderrLines.joined(separator: "\n"))
             fail(jobID: jobID, error: error)
-            cleanupArtifacts(jobID: jobID)
+            clearRunArtifacts(jobID: jobID)
             await finalize(jobID: jobID)
             return
         }
@@ -1003,7 +1022,7 @@ public actor DownloadManager {
             ?? findProducedFile(in: settings.destinationURL, newerThan: jobs[index].startedAt)
         guard let outputURL, FileManager.default.fileExists(atPath: outputURL.path) else {
             fail(jobID: jobID, error: .make(.unknown, message: "The download finished, but Penguin couldn’t find the file it produced. Check the destination folder."))
-            cleanupArtifacts(jobID: jobID)
+            clearRunArtifacts(jobID: jobID)
             await finalize(jobID: jobID)
             return
         }
@@ -1032,7 +1051,10 @@ public actor DownloadManager {
             fraction: 1.0,
             detail: "Finished"
         )
-        cleanupArtifacts(jobID: jobID)
+        // The finished file is in the destination folder, so the partials are
+        // no longer needed.
+        removeJobTempDirectory(name: jobs[index].tempDirectoryName)
+        clearRunArtifacts(jobID: jobID)
 
         if jobs[index].kind == .collectionItem {
             await finalizeChild(jobID: jobID)
@@ -1049,7 +1071,8 @@ public actor DownloadManager {
         activeRunner = nil
         activeCookieLease = nil
         Task { await cookieManager.release(lease) }
-        removeJobTempDirectory(jobID: jobID, ifSucceeded: true)
+        // Do not remove the job directory here. If the process failed or was
+        // cancelled, its partial files are kept for a resume.
     }
 
     // MARK: - Event ingestion
@@ -1276,7 +1299,76 @@ public actor DownloadManager {
         }
         jobs[index].finishedAt = Date()
         jobs[index].updatedAt = Date()
-        cleanupArtifacts(jobID: jobID)
+        clearRunArtifacts(jobID: jobID)
+        if jobs[index].state == .failed {
+            scheduleAutomaticRetryIfNeeded(jobID: jobID, error: error)
+        }
+    }
+
+    /// Retries one transient network-style failure automatically. The new job
+    /// reuses the original temp directory, so it also resumes the partial file.
+    private func scheduleAutomaticRetryIfNeeded(jobID: UUID, error: DownloadError) {
+        guard !isShuttingDown,
+              shouldAutomaticallyRetry(error),
+              let index = jobIndex(jobID) else { return }
+        let job = jobs[index]
+        guard job.kind == .single, job.automaticRetryCount == 0 else { return }
+
+        pendingAutomaticRetries[jobID]?.cancel()
+        emit(.notice("The download hit a temporary problem. Retrying in 20 seconds…"))
+        pendingAutomaticRetries[jobID] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self else { return }
+            await self.performAutomaticRetry(for: jobID)
+        }
+    }
+
+    private func shouldAutomaticallyRetry(_ error: DownloadError) -> Bool {
+        switch error.kind {
+        case .network, .dns, .tls, .probeTimeout, .unknown:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func performAutomaticRetry(for jobID: UUID) async {
+        pendingAutomaticRetries[jobID] = nil
+        guard !isShuttingDown,
+              let job = jobs.first(where: { $0.id == jobID }),
+              job.state == .failed,
+              job.kind == .single,
+              job.automaticRetryCount == 0 else { return }
+
+        var copy = Job(
+            urlString: job.urlString,
+            kind: .single,
+            mode: job.mode,
+            preset: job.preset,
+            maxHeight: job.maxHeight,
+            audioFormat: job.audioFormat,
+            retryOf: job.id,
+            automaticRetryCount: job.automaticRetryCount + 1,
+            tempDirectoryName: job.tempDirectoryName
+        )
+        copy.title = job.title
+        copy.uploader = job.uploader
+        copy.duration = job.duration
+        copy.thumbnailURLString = job.thumbnailURLString
+        copy.mediaID = job.mediaID
+        copy.webpageURLString = job.webpageURLString
+        // Keep an already-confirmed preview so the automatic attempt goes
+        // straight back to downloading; failures during probing still show it.
+        copy.previewConfirmed = job.previewConfirmed
+        jobs.append(copy)
+        await persistQueue()
+        await publish()
+        await startQueue()
+    }
+
+    private func cancelAutomaticRetry(for jobID: UUID) {
+        pendingAutomaticRetries[jobID]?.cancel()
+        pendingAutomaticRetries[jobID] = nil
     }
 
     private func markCancelled(jobID: UUID) {
@@ -1286,7 +1378,7 @@ public actor DownloadManager {
         jobs[index].progress = nil
         jobs[index].finishedAt = Date()
         jobs[index].updatedAt = Date()
-        cleanupArtifacts(jobID: jobID)
+        clearRunArtifacts(jobID: jobID)
     }
 
     private func transition(_ job: inout Job, to newState: JobState) -> Bool {
@@ -1327,17 +1419,59 @@ public actor DownloadManager {
         }
     }
 
-    private func cleanupArtifacts(jobID: UUID) {
+    private func clearRunArtifacts(jobID: UUID) {
         sweeper.clear(jobID: jobID)
-        removeJobTempDirectory(jobID: jobID, ifSucceeded: false)
     }
 
-    private func removeJobTempDirectory(jobID: UUID, ifSucceeded: Bool) {
-        let url = paths.jobTempDirectory(jobID: jobID)
+    private func removeJobTempDirectory(name: String) {
+        let url = paths.jobTempDirectory(name: name)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
-        // On success yt-dlp has already moved the final file out; the temp
-        // directory only holds fragments and metadata, so it is always removed.
         try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Deletes partials only when no remaining job still points at the same
+    /// directory. Retries intentionally share the original job's folder.
+    private func removeUnusedPartials(for removedJobs: [Job]) {
+        let names = Set(removedJobs.map(\.tempDirectoryName))
+        guard !names.isEmpty else { return }
+        let stillUsed = Set(jobs.map(\.tempDirectoryName))
+        for name in names where !stillUsed.contains(name) {
+            removeJobTempDirectory(name: name)
+        }
+    }
+
+    private var activePartialDirectoryName: String? {
+        guard let activeJobID else { return nil }
+        return jobs.first { $0.id == activeJobID }?.tempDirectoryName
+    }
+
+    /// Stored partials that can still be resumed, excluding the active download.
+    public func partialDownloadSummary() -> PartialDownloadSummary {
+        let excluding = activePartialDirectoryName.map { Set([$0]) } ?? []
+        return partialStore.summary(excluding: excluding)
+    }
+
+    /// Removes stored partials for everything except a download that is running
+    /// right now. Queued jobs will simply start from zero on their next attempt.
+    @discardableResult
+    public func flushPartials() async -> Int {
+        let protected = activePartialDirectoryName.map { Set([$0]) } ?? []
+        return partialStore.flushAll(except: protected)
+    }
+
+    private func startPartialMaintenance() {
+        partialMaintenanceTask?.cancel()
+        partialMaintenanceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(6 * 60 * 60))
+                guard !Task.isCancelled, let self else { return }
+                await self.flushExpiredPartials()
+            }
+        }
+    }
+
+    private func flushExpiredPartials() {
+        _ = partialStore.flushExpired()
     }
 
     private func findProducedFile(in directory: URL, newerThan start: Date?) -> URL? {

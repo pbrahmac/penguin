@@ -98,7 +98,7 @@ struct ArgumentTests {
         #expect(invocation.arguments.contains("--no-playlist"))
         #expect(invocation.arguments.contains("--no-update"))
         #expect(invocation.arguments.contains("--no-plugin-dirs"))
-        #expect(invocation.arguments.contains("--no-continue"))
+        #expect(invocation.arguments.contains("--continue"))
         #expect(invocation.arguments.contains("--no-overwrites"))
         #expect(invocation.arguments.contains("--ffmpeg-location"))
         #expect(invocation.arguments.contains { $0.hasPrefix("deno:") })

@@ -74,19 +74,19 @@ public struct OrphanSweeper: Sendable {
         return cleaned
     }
 
-    /// Removes all leftover job temp directories at launch. Interrupted jobs are
-    /// restarted from zero, so no partial files are retained.
-    public func sweepTemporaryDirectories(keeping jobIDs: Set<UUID> = []) {
+    /// Removes job temp directories that no longer belong to a job and enforces
+    /// the partial-download retention window. Directories in `keeping` survive
+    /// so interrupted downloads can resume.
+    public func sweepTemporaryDirectories(
+        keeping names: Set<String> = [],
+        retention: TimeInterval = PartialDownloadStore.defaultRetention
+    ) {
         let fileManager = FileManager.default
-        guard let directories = try? fileManager.contentsOfDirectory(at: paths.jobsDirectory, includingPropertiesForKeys: nil) else {
-            return
-        }
-        for directory in directories where directory.hasDirectoryPath {
-            if let id = UUID(uuidString: directory.lastPathComponent), jobIDs.contains(id) {
-                continue
-            }
-            try? fileManager.removeItem(at: directory)
-        }
+        let store = PartialDownloadStore(paths: paths, retention: retention)
+        store.removeUnknown(keeping: names)
+        // Retention is based on the last write, not on whether an old job still
+        // appears in the queue, so expired partials are always removed.
+        store.flushExpired()
         // Abandoned cookie jars matching Penguin's own naming scheme.
         if let cookies = try? fileManager.contentsOfDirectory(at: paths.cookieDirectory, includingPropertiesForKeys: nil) {
             for file in cookies where file.lastPathComponent.hasPrefix("job-") || file.lastPathComponent.hasPrefix("browser-") {

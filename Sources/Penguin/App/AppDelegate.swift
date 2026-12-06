@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "A download is in progress. Quit and stop it?"
-        alert.informativeText = "Penguin stops the download and deletes its partial files. The unfinished item stays in the queue as interrupted."
+        alert.informativeText = "Penguin stops the download and keeps its partial files so you can resume it later. The unfinished item stays in the queue as interrupted."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Quit and Stop")
         alert.addButton(withTitle: "Cancel")
