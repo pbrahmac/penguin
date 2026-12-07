@@ -95,6 +95,8 @@ Penguin is in early development. The implementation plan is being built in phase
 
 A checked item indicates project planning or implementation status only; it does not imply a public release is available.
 
+Planned work is prioritized in [`ROADMAP.md`](ROADMAP.md).
+
 ## Building from source
 
 The project uses Swift Package Manager and includes a `build.sh` script to assemble the macOS app bundle.
