@@ -3,7 +3,7 @@ import Testing
 @testable import PenguinCore
 
 /// Guards the parsers against output captured from the pinned yt-dlp build.
-/// Refresh these fixtures with the commands in docs/yt-dlp-flags.md when the
+/// Refresh these fixtures with the commands in _shared/yt-dlp-flags.md when the
 /// pinned version changes; the real-download canary checks the same paths end
 /// to end.
 @Suite("Real yt-dlp fixtures")

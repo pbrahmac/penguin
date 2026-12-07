@@ -21,10 +21,10 @@ jobs:
         run: swift test
 
       - name: Fetch pinned tools
-        run: ./scripts/fetch-tools.sh
+        run: ./_tools/fetch-tools.sh
 
       - name: Verify tools
-        run: ./scripts/verify-tools.sh
+        run: ./_tools/verify-tools.sh
 
       - name: Assemble the app
         run: ./build.sh

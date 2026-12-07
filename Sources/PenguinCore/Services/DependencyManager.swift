@@ -207,7 +207,7 @@ public actor DependencyManager {
         let issue: String
         switch kind {
         case .ytDlp:
-            issue = "yt-dlp wasn’t found. Run scripts/fetch-tools.sh for a development build, or choose a custom executable."
+            issue = "yt-dlp wasn’t found. Run _tools/fetch-tools.sh for a development build, or choose a custom executable."
         case .ffmpeg:
             issue = "FFmpeg wasn’t found. Merging separate video/audio streams and audio conversion need it."
         case .ffprobe:

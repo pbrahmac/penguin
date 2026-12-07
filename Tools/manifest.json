@@ -27,7 +27,7 @@
       "license": "GPL-3.0-or-later (development build)",
       "licenseURL": "https://ffmpeg.org/legal.html",
       "homepage": "https://ffmpeg.org/",
-      "notes": "Development/source build from ffmpeg.martin-riedl.de (GPL configuration). A public release must replace this with the documented LGPL-only build (scripts/build-ffmpeg.sh) and ship its configuration and notices."
+      "notes": "Development/source build from ffmpeg.martin-riedl.de (GPL configuration). A public release must replace this with the documented LGPL-only build (_tools/build-ffmpeg.sh) and ship its configuration and notices."
     },
     "ffprobe": {
       "id": "ffprobe",

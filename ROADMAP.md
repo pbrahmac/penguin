@@ -1,10 +1,10 @@
 # Penguin Roadmap
 
 > **Status:** living document · last updated 2026-12-06
-> **Shipped work:** [PROGRESS.md](PROGRESS.md) · **Current behavior:** [README.md](README.md) · **Original build plan:** [PLAN.md](PLAN.md)
+> **Shipped work:** [PROGRESS.md](PROGRESS.md) · **Current behavior:** [README.md](README.md) · **Original build plan:** [_shared/spec.md](_shared/spec.md)
 >
 > This is a prioritized backlog, not a schedule or a promise. Items move up or
-> down as Penguin is used. `PLAN.md` records how the first release was built;
+> down as Penguin is used. `_shared/spec.md` records how the first release was built;
 > this file is where post-0.1 work is decided. Anything listed here that was
 > previously an explicit non-goal is a proposal to revisit that decision, not a
 > silent scope change.
@@ -102,7 +102,7 @@ existing preview → confirm → queue flow without a new entry point.
   designing the progress copy.
 - Verify with the pinned build whether `--download-sections` trims DASH/HLS
   input efficiently or downloads more than the requested range. Mark this
-  `[VERIFY]` in the implementation task, following the `PLAN.md` convention.
+  `[VERIFY]` in the implementation task, following the `_shared/spec.md` convention.
 
 **Done when**
 
