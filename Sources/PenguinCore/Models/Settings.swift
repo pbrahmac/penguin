@@ -15,6 +15,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var yabSpaceID: String?
     public var clipboardSuggestion: Bool
     public var notificationsEnabled: Bool
+    public var notifyForUpdates: Bool
     public var launchAtLogin: Bool
     public var automaticUpdateChecks: Bool
     public var proxyMode: ProxyMode
@@ -34,6 +35,7 @@ public struct Settings: Codable, Sendable, Equatable {
         yabSpaceID: String? = nil,
         clipboardSuggestion: Bool = true,
         notificationsEnabled: Bool = false,
+        notifyForUpdates: Bool = true,
         launchAtLogin: Bool = false,
         automaticUpdateChecks: Bool = true,
         proxyMode: ProxyMode = .automatic,
@@ -52,6 +54,7 @@ public struct Settings: Codable, Sendable, Equatable {
         self.yabSpaceID = yabSpaceID
         self.clipboardSuggestion = clipboardSuggestion
         self.notificationsEnabled = notificationsEnabled
+        self.notifyForUpdates = notifyForUpdates
         self.launchAtLogin = launchAtLogin
         self.automaticUpdateChecks = automaticUpdateChecks
         self.proxyMode = proxyMode
@@ -76,7 +79,7 @@ public struct Settings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case destinationFolder, mediaMode, videoPreset, maxHeight, audioFormat, cookieMode
         case manualCookieFile, browserCookies, yabSpaceID, clipboardSuggestion, notificationsEnabled
-        case launchAtLogin, automaticUpdateChecks, proxyMode, manualProxy, rateLimit, toolOverrides
+        case notifyForUpdates, launchAtLogin, automaticUpdateChecks, proxyMode, manualProxy, rateLimit, toolOverrides
     }
 
     public init(from decoder: any Decoder) throws {
@@ -93,6 +96,7 @@ public struct Settings: Codable, Sendable, Equatable {
         yabSpaceID = try container.decodeIfPresent(String.self, forKey: .yabSpaceID)
         clipboardSuggestion = try container.decodeIfPresent(Bool.self, forKey: .clipboardSuggestion) ?? defaults.clipboardSuggestion
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? defaults.notificationsEnabled
+        notifyForUpdates = try container.decodeIfPresent(Bool.self, forKey: .notifyForUpdates) ?? defaults.notifyForUpdates
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         automaticUpdateChecks = try container.decodeIfPresent(Bool.self, forKey: .automaticUpdateChecks) ?? defaults.automaticUpdateChecks
         proxyMode = try container.decodeIfPresent(ProxyMode.self, forKey: .proxyMode) ?? defaults.proxyMode

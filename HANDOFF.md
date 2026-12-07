@@ -12,12 +12,18 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
   points at the same commit as the newest `vX.Y.Z` tag.
 - **Check Now** compares the app version with
   `https://api.github.com/repos/pbrahmac/penguin/releases/latest` when Sparkle
-  has no feed. It reports the new version and opens the DMG; automatic checks
-  run at launch. Sparkle remains the path for signed in-app installation.
+  has no feed. It reports the new version and opens the DMG. Automatic checks
+  run at launch and once a day; an update also changes the menu-bar icon, shows
+  a popover banner, and can post one notification per version. Sparkle remains
+  the path for signed in-app installation.
+- Unfinished downloads keep their partial files in the per-job temp directory
+  for 7 days, so **Retry** resumes instead of restarting. Settings › Downloads
+  can clear them manually, and transient network failures get one automatic
+  retry after 20 seconds.
 - Phases 0–6 are implemented and tested; Phase 7 is implemented except for
   operations that need a Developer ID certificate, a hosted appcast, or a clean
   second Mac.
-- `swift build` passes. `swift test` passes 63 tests in 14 suites.
+- `swift build` passes. `swift test` passes 67 tests in 15 suites.
 - `./build.sh` produces `dist/Penguin.app` and verifies the bundle.
 - `./scripts/make-dmg.sh` produces a drag-to-Applications disk image and
   verifies the mounted app.
@@ -56,7 +62,7 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 ```bash
 ./scripts/fetch-tools.sh          # one-time: download pinned yt-dlp/ffmpeg/ffprobe/deno
 swift build                       # debug build
-swift test                        # 60 fixture/fake-toolchain/unit tests, no network
+swift test                        # 66 fixture/fake-toolchain/unit tests, no network
 ./build.sh                        # release app in dist/Penguin.app
 open dist/Penguin.app             # menu-bar app
 
@@ -79,7 +85,9 @@ scripts/tag-release.sh 0.1.1      # v0.1.1 plus the moving `latest` tag
 - Progress records are nonce-authenticated (`<nonce>dl|pp|path`). Never parse an
   unprefixed yt-dlp line as a machine record.
 - Downloads are atomic: partial files stay inside the per-job temp directory and
-  are deleted on cancel/failure/quit. The destination only sees verified files.
+  are never written to the destination. They are kept on cancel/failure/quit so
+  a retry can resume, and are removed after completion or 7 days without
+  activity. The destination only sees verified files.
 - Cookie values never enter logs, history, or persisted queue state.
 - Collection items are separate child jobs with their own temp directories and
   a parent aggregate job.

@@ -19,7 +19,7 @@ Test media: `https://archive.org/details/BigBuckBunny_124` (Creative Commons, 46
 | `--ffmpeg-location <dir>` | Accepted with the directory containing `ffmpeg`/`ffprobe`. |
 | `--paths temp:<abs>` + `--paths home:<abs>` | Works with **absolute** paths. All `.part`/intermediate files stay in the temp directory; the final file is moved to home. Relative paths are resolved unexpectedly (temp relative to home), so Penguin always passes absolutes. |
 | `-o '%(title).150B [%(id)s].%(ext)s'` | Accepted; byte truncation works. |
-| `--no-overwrites --no-continue` | Accepted. |
+| `--no-overwrites --continue` | Accepted. Partials in the job temp directory are resumed instead of restarted; the final file still moves to the destination. |
 | `--progress` | Accepted. |
 | `--progress-template 'download:<nonce>dl %(progress)j'` | Emits `<nonce>dl {json}` on **stdout**. The `download:` prefix is a selector and is stripped. |
 | `--progress-template 'postprocess:<nonce>pp %(progress)j'` | Emits `<nonce>pp {json}` on **stderr**. Contains `status` and `postprocessor`. |

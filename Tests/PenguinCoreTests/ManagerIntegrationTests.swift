@@ -67,6 +67,12 @@ struct DownloadManagerIntegrationTests {
         #expect(failed.state == .failed)
         #expect(failed.error?.kind == .unavailable)
 
+        // The partial files survive a failure so a retry can resume them.
+        let partialDirectory = env.paths.jobTempDirectory(name: failed.tempDirectoryName)
+        #expect(FileManager.default.fileExists(atPath: partialDirectory.path))
+        let stored = await manager.partialDownloadSummary()
+        #expect(stored.count == 1)
+
         let retryID = await manager.retry(jobID: failed.id)
         let newID = try #require(retryID)
         #expect(newID != failed.id)
@@ -74,6 +80,152 @@ struct DownloadManagerIntegrationTests {
             $0.id == newID && $0.pendingConfirmation == .preview
         }
         #expect(retried.retryOf == failed.id)
+        // A retry resumes the original job's partial files.
+        #expect(retried.tempDirectoryName == failed.tempDirectoryName)
+    }
+
+    @Test func retryResumesTheOriginalPartialFile() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+
+        _ = try await manager.enqueue(
+            url: "https://example.com/resume", mode: .video, preset: .compatible,
+            maxHeight: 1080, audioFormat: .m4a
+        )
+        let preview = try await env.waitForJob(manager) { $0.pendingConfirmation == .preview }
+        await manager.confirm(jobID: preview.id)
+
+        let failed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == preview.id && $0.state.isTerminal
+        }
+        #expect(failed.state == .failed)
+        let tempDirectory = env.paths.jobTempDirectory(name: failed.tempDirectoryName)
+        let partial = tempDirectory.appendingPathComponent("Fake resume.mp4.part")
+        #expect(FileManager.default.fileExists(atPath: partial.path))
+
+        let retryID = try #require(await manager.retry(jobID: failed.id))
+        let retryPreview = try await env.waitForJob(manager, timeout: .seconds(10)) {
+            $0.id == retryID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: retryPreview.id)
+
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == retryID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "state was \(completed.state): \(completed.error?.message ?? "")")
+        let output = try #require(completed.outputPath)
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: output))
+        #expect(String(decoding: bytes, as: UTF8.self) == "first-half-second-half")
+        // A completed download removes its partial directory.
+        #expect(!FileManager.default.fileExists(atPath: tempDirectory.path))
+    }
+
+    // MARK: - Duplicates and deleted files
+
+    @Test func videoDoesNotCollideWithAnAudioDownloadOfTheSameMedia() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+
+        let audioID = try await manager.enqueue(
+            url: url, mode: .audio, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let audioPreview = try await env.waitForJob(manager) {
+            $0.id == audioID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: audioPreview.id)
+        let audio = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == audioID && $0.state.isTerminal
+        }
+        #expect(audio.state == .completed)
+
+        let videoID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let videoPreview = try await env.waitForJob(manager) {
+            $0.id == videoID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: videoPreview.id)
+        let video = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == videoID && $0.state.isTerminal
+        }
+        #expect(video.state == .completed, "video was blocked by an audio entry")
+    }
+
+    @Test func deletedOutputIsPrunedFromHistoryAndDoesNotBlock() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+
+        let firstID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let firstPreview = try await env.waitForJob(manager) {
+            $0.id == firstID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: firstPreview.id)
+        let first = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == firstID && $0.state.isTerminal
+        }
+        #expect(first.state == .completed)
+        let output = try #require(first.outputPath)
+        try FileManager.default.removeItem(atPath: output)
+
+        let secondID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let secondPreview = try await env.waitForJob(manager) {
+            $0.id == secondID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: secondPreview.id)
+        let second = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == secondID && $0.state.isTerminal
+        }
+        #expect(second.state == .completed, "a deleted file still blocked the download")
+
+        let history = await manager.currentHistory()
+        #expect(history.count == 1)
+        #expect(history.first?.jobID == secondID)
+    }
+
+    @Test func confirmingADuplicateDownloadsAgainInsteadOfRePrompting() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+
+        let firstID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let firstPreview = try await env.waitForJob(manager) {
+            $0.id == firstID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: firstPreview.id)
+        _ = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == firstID && $0.state.isTerminal
+        }
+
+        let secondID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let secondPreview = try await env.waitForJob(manager) {
+            $0.id == secondID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: secondPreview.id)
+
+        let duplicate = try await env.waitForJob(manager) {
+            $0.id == secondID && $0.pendingConfirmation == .duplicate
+        }
+        #expect(duplicate.state == .awaitingConfirmation)
+
+        await manager.confirm(jobID: secondID)
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == secondID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "Download Again re-prompted or stalled")
     }
 
     // MARK: - Cancellation
@@ -264,7 +416,52 @@ private struct FakeEnvironment {
     fi
 
     case "$url" in
+      *resume*)
+        nonce=""
+        temp=""
+        dest=""
+        prev=""
+        for arg in "$@"; do
+          if [ "$prev" = "--print" ]; then
+            case "$arg" in
+              after_move:*)
+                rest="${arg#after_move:}"
+                nonce="${rest%%path *}"
+                ;;
+            esac
+          fi
+          case "$arg" in
+            temp:*) temp="${arg#temp:}" ;;
+            home:*) dest="${arg#home:}" ;;
+          esac
+          prev="$arg"
+        done
+        mkdir -p "$temp" "$dest"
+        if [ ! -f "$temp/resume.marker" ]; then
+          printf 'first-half' > "$temp/Fake resume.mp4.part"
+          printf 'seen' > "$temp/resume.marker"
+          echo "ERROR: [youtube] abc: Video unavailable" >&2
+          exit 1
+        fi
+        printf '%s' '-second-half' >> "$temp/Fake resume.mp4.part"
+        mv "$temp/Fake resume.mp4.part" "$dest/Fake resume.mp4"
+        echo "${nonce}dl {\"status\":\"finished\",\"downloaded_bytes\":500,\"total_bytes\":500}"
+        echo "${nonce}path $dest/Fake resume.mp4"
+        exit 0
+        ;;
+    esac
+
+    case "$url" in
       *fail*)
+        for arg in "$@"; do
+          case "$arg" in
+            temp:*)
+              temp="${arg#temp:}"
+              mkdir -p "$temp"
+              printf 'partial-media-bytes' > "$temp/Fake failed.part"
+              ;;
+          esac
+        done
         echo "ERROR: [youtube] abc: Video unavailable" >&2
         exit 1
         ;;

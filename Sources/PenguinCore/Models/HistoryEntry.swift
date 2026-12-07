@@ -66,6 +66,13 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
         return FileManager.default.fileExists(atPath: outputPath)
     }
 
+    /// True when the entry's output was deleted. A missing output folder is
+    /// treated as unavailable, not as deletion, so unplugged drives keep their
+    /// history until they are mounted again.
+    public var outputFileIsMissing: Bool {
+        OutputFileAvailability.isMissing(outputPath)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, jobID, title, host, outputPath, mediaID, mode, completedAt, outcome
         case container, videoCodec, audioCodec, fileBytes, mayNotPlayInQuickTime, errorSummary

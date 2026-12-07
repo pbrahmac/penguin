@@ -22,7 +22,10 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 620, minHeight: 520)
-        .onAppear { state.loadYabSpaces() }
+        .onAppear {
+            state.loadYabSpaces()
+            state.refreshPartialDownloads()
+        }
     }
 
     private var header: some View {
@@ -47,30 +50,62 @@ struct SettingsView: View {
 
     private var downloadsSection: some View {
         SettingsSection(title: "Downloads", subtitle: "Where finished files appear.") {
-            HStack(spacing: 10) {
-                Image(systemName: "folder.fill")
-                    .foregroundStyle(PenguinTheme.accent)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text((state.settings.destinationFolder as NSString).lastPathComponent)
-                        .font(.system(size: 11, weight: .medium))
-                    Text(state.settings.destinationFolder)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder.fill")
+                        .foregroundStyle(PenguinTheme.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text((state.settings.destinationFolder as NSString).lastPathComponent)
+                            .font(.system(size: 11, weight: .medium))
+                        Text(state.settings.destinationFolder)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button("Change…") { state.chooseDestinationFolder() }
+                        .controlSize(.small)
+                    Button {
+                        state.openDestination()
+                    } label: {
+                        Image(systemName: "arrow.up.forward.app")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Open the destination folder")
                 }
-                Spacer()
-                Button("Change…") { state.chooseDestinationFolder() }
+
+                Divider()
+
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.dotted")
+                        .foregroundStyle(PenguinTheme.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Partial downloads")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(partialDownloadsDescription)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(state.isFlushingPartials ? "Clearing…" : "Clear…") {
+                        state.flushPartialDownloads()
+                    }
                     .controlSize(.small)
-                Button {
-                    state.openDestination()
-                } label: {
-                    Image(systemName: "arrow.up.forward.app")
+                    .disabled(state.partialDownloads.isEmpty || state.isFlushingPartials)
+                    .help("Remove stored partial downloads. Finished files are not affected.")
                 }
-                .buttonStyle(.borderless)
-                .help("Open the destination folder")
             }
         }
+    }
+
+    private var partialDownloadsDescription: String {
+        guard !state.partialDownloads.isEmpty else {
+            return "None stored. Unfinished downloads are kept for 7 days so they can resume."
+        }
+        let bytes = ByteCountFormatter.string(fromByteCount: state.partialDownloads.bytes, countStyle: .file)
+        let count = state.partialDownloads.count
+        return "\(count) unfinished download\(count == 1 ? "" : "s") using \(bytes). Kept for 7 days."
     }
 
     // MARK: - Format
@@ -331,6 +366,7 @@ struct SettingsView: View {
                     get: { state.settings.notificationsEnabled },
                     set: { state.setNotificationPreference($0) }
                 ))
+                Toggle("Notify when a Penguin update is available", isOn: binding(\.notifyForUpdates))
                 if state.notificationsDenied {
                     Text("Notifications are turned off for Penguin in System Settings. Downloads still work.")
                         .font(.system(size: 9))

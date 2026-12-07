@@ -33,11 +33,13 @@ public enum ArgumentBuilder {
         args += ["--no-playlist"]
         args += formatArguments(job: job)
 
-        let jobTemp = paths.jobTempDirectory(jobID: job.id)
+        let jobTemp = paths.jobTempDirectory(name: job.tempDirectoryName)
         args += ["--paths", "temp:\(jobTemp.path)"]
         args += ["--paths", "home:\(settings.destinationURL.path)"]
         args += ["-o", filenameTemplate]
-        args += ["--no-overwrites", "--no-continue"]
+        // Partials stay in the job temp directory, so a retry resumes them. The
+        // final file is still moved into the destination folder by yt-dlp.
+        args += ["--no-overwrites", "--continue"]
         args += ["--progress"]
         args += ["--progress-template", "download:\(nonce)dl %(progress)j"]
         args += ["--progress-template", "postprocess:\(nonce)pp %(progress)j"]

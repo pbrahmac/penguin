@@ -55,8 +55,9 @@ public enum JobState: String, Codable, Sendable, CaseIterable {
         switch self {
         case .queued:
             // Collection items and confirmed previews go straight to download;
-            // top-level links probe first.
-            return [.probing, .downloading, .processing, .cancelled, .interrupted].contains(newState)
+            // top-level links probe first. A cached probe can still raise a
+            // duplicate or disk-space confirmation before the download starts.
+            return [.probing, .downloading, .processing, .awaitingConfirmation, .cancelled, .interrupted].contains(newState)
         case .probing:
             return [.awaitingConfirmation, .downloading, .processing, .failed, .cancelled, .interrupted].contains(newState)
         case .awaitingConfirmation:
@@ -202,6 +203,8 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
     public var collection: CollectionPlan?
     public var childIDs: [UUID]
     public var retryOf: UUID?
+    /// How many times Penguin retried this job on its own for a transient error.
+    public var automaticRetryCount: Int
     public var tempDirectoryName: String
 
     public init(
@@ -240,6 +243,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         collection: CollectionPlan? = nil,
         childIDs: [UUID] = [],
         retryOf: UUID? = nil,
+        automaticRetryCount: Int = 0,
         tempDirectoryName: String? = nil
     ) {
         self.id = id
@@ -277,6 +281,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         self.collection = collection
         self.childIDs = childIDs
         self.retryOf = retryOf
+        self.automaticRetryCount = automaticRetryCount
         self.tempDirectoryName = tempDirectoryName ?? id.uuidString.lowercased()
     }
 
@@ -294,7 +299,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         case thumbnailURLString, mediaID, extractor, webpageURLString, estimatedBytes
         case progress, outputPath, outputContainer, videoCodec, audioCodec, outputFileBytes
         case mayNotPlayInQuickTime, warnings, error, pendingConfirmation, previewConfirmed, collection, childIDs
-        case retryOf, tempDirectoryName
+        case retryOf, automaticRetryCount, tempDirectoryName
     }
 
     public init(from decoder: any Decoder) throws {
@@ -334,6 +339,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         collection = try container.decodeIfPresent(CollectionPlan.self, forKey: .collection)
         childIDs = try container.decodeIfPresent([UUID].self, forKey: .childIDs) ?? []
         retryOf = try container.decodeIfPresent(UUID.self, forKey: .retryOf)
+        automaticRetryCount = try container.decodeIfPresent(Int.self, forKey: .automaticRetryCount) ?? 0
         tempDirectoryName = try container.decodeIfPresent(String.self, forKey: .tempDirectoryName) ?? id.uuidString.lowercased()
     }
 }

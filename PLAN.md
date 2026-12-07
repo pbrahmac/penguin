@@ -31,7 +31,7 @@ The initial product should provide:
 - A browser, account manager, or service-specific authentication system.
 - Downloading protected content by bypassing DRM, paywalls, or access controls.
 - Installing or managing Homebrew on the user's behalf.
-- Multi-space Yab management, advanced queue scheduling, queue reordering by drag, pause/resume, resumable partial downloads (each download is atomic; §6.4), or extensive playlist/channel management.
+- Multi-space Yab management, advanced queue scheduling, queue reordering by drag, an explicit pause button (interrupted downloads can resume), or extensive playlist/channel management.
 - Recording live streams. Live and not-yet-started streams are rejected with a clear message; a finished stream that has become a normal video is downloadable (§4.6).
 - Mac App Store distribution (the app is intentionally not sandboxed; §2.3).
 - Intel support.
@@ -306,7 +306,7 @@ For the Compatible preset, prefer a sort-based selection (`-S "res:1080,vcodec:h
 - Provide a configurable destination folder; choose a sensible default such as the user's Downloads folder.
 - Ensure the destination exists and is writable before starting. Handle first-use TCC prompts (§2.3) and removable/network volumes that may be disconnected.
 - **Download into a Penguin-owned temp directory, then move.** Pass `--paths "temp:<Caches/Penguin/jobs/<jobID>>"` and `--paths "home:<destination>"` (the temp directory must be on the same volume as the destination where practical so the final move is a rename; otherwise accept a copy and verify free space for both). This confines `.part`, `.ytdl`, fragment, and intermediate merge files to a directory Penguin owns, so cleanup never touches unrelated user files and users never see half-finished files in their Downloads folder.
-- **Atomic per item.** Nothing appears in the destination until the final file is complete and verified; on cancel, failure, or interruption the item's temp directory is deleted immediately (§6.4). Retrying starts from zero in a fresh temp directory.
+- **Atomic per item.** Nothing appears in the destination until the final file is complete and verified. On cancel, failure, or interruption the item's partial files stay in its temp directory so a retry can resume with `--continue`; they expire after 7 days and can be cleared in Settings. A completed item removes its temp directory.
 - Avoid overwriting existing files (`--no-overwrites`). Use a predictable template that includes the media ID, for example `%(title).150B [%(id)s].%(ext)s`. Truncate by bytes (not characters) so the final name stays within the 255-byte filesystem limit including the extension and any collision suffix.
 - Use yt-dlp's actual output path (`--print` with an `after_move:` template carrying the per-run nonce, §6.2) rather than reconstructing the path from the title. Before using or persisting that path, **verify it resolves inside the destination directory** and that the file exists.
 - Handle invalid filename characters, Unicode normalization, duplicate names, disk-full conditions, permission errors, and disconnected/removable destination volumes.
@@ -438,12 +438,12 @@ Keep process state, progress, final output URL, timestamps, retry count, and a s
 - Display the active job and queued jobs separately or in a clearly ordered list.
 - Support removing a queued job and cancelling the active job.
 - A failed job must not prevent the next queued job from starting.
-- **Downloads are atomic (D7).** *Cancel*, failure, and interruption all delete the item's temp directory immediately; nothing partial is kept and there is no resume. A retry always starts from zero in a fresh temp directory (the argument baseline also includes `--no-continue` as belt and braces). Because all partials live in Penguin's own temp directory (§4.7), deletion can never touch unrelated user files. Accepted trade-off: an interrupted large download loses its progress.
-- Retries are always explicit, never automatic, so they cannot silently repeat a large download or trigger rate limits.
+- **Downloads are atomic (D7, revised).** Partial files stay in Penguin's own per-job temp directory (§4.7), so the destination never sees a half-finished file. Cancel, failure, and interruption keep the partials so **Retry** can resume with `--continue`; a successful download moves the verified file into the destination and removes its temp directory. Partials expire after 7 days without activity and can be cleared in Settings.
+- Retries are explicit except for one automatic retry after a transient network-style failure. The automatic attempt reuses the partial files and never repeats a successful download.
 - Cancellation must terminate the yt-dlp process **and its process group** (§6.1), then clean up Penguin-owned temporary cookie files.
 - Do not start a second process while the prior process is still terminating.
 - Closing the menu-bar popover must not cancel the active process.
-- **App quit.** If a job is active, quitting asks for confirmation ("A download is in progress. Quit and stop it?"). On confirmed quit, terminate children (§6.1), delete the active job's temp directory, mark the job `interrupted`, and persist the queue. Do not imply background continuation after quit. On next launch, show interrupted jobs with an explicit **Retry** action (which restarts the download from zero); do not retry automatically.
+- **App quit.** If a job is active, quitting asks for confirmation ("A download is in progress. Quit and stop it?"). On confirmed quit, terminate children (§6.1), keep the active job's temp directory, mark the job `interrupted`, and persist the queue. Do not imply background continuation after quit. On next launch, show interrupted jobs with an explicit **Retry** action that resumes from the stored partials; do not retry interrupted jobs automatically.
 - **Crash/force-quit.** Orphan sweep (§6.1), deletion of any leftover job temp directories, and `interrupted` marking at next launch.
 - **Sleep/wake and network change.** A sleep during a transfer typically surfaces as a network error; classify it as `interrupted`/retryable, not as a permanent failure.
 
@@ -654,7 +654,7 @@ Use unit tests for deterministic logic and integration tests with a fake yt-dlp 
 - Single video, playlist, "watch URL with list", channel, auto-mix, unknown item count, finite limit, partial failure, live and upcoming videos.
 - No matching quality; audio extraction with and without ffmpeg; embedded metadata/thumbnail failure as a warning.
 - Network interruption, sleep/wake mid-download, VPN change, proxy configured, rate limiting, bot-check responses, partial playlist failure.
-- Cancel active job (verify the temp directory is deleted immediately and nothing appears in the destination), retry restarts from zero, remove queued job, close popover during download, quit with confirmation, force-quit and relaunch, orphan cleanup.
+- Cancel active job (verify partials stay in the temp directory and nothing appears in the destination), retry resumes the partials, remove queued job, close popover during download, quit with confirmation, force-quit and relaunch, orphan cleanup.
 - Disk full, permission denied (including first-use TCC prompt), destination removed, removable volume disconnected, very long titles.
 - Notifications allowed and denied; launch at login; single-instance behavior; App Translocation prompt.
 - Light/dark appearance, Liquid Glass surfaces, Reduce Transparency/Motion, VoiceOver, keyboard navigation.
@@ -698,7 +698,7 @@ The goal is to learn the expensive facts first, before building UI on top of the
 
 ### Phase 3 — Queue, history, and lifecycle
 
-- Enqueue while a job is active; serial processing; remove queued; cancel active with escalation (temp directory deleted immediately); retry restarts from zero.
+- Enqueue while a job is active; serial processing; remove queued; cancel active with escalation (partials kept for resume); retry resumes the partials.
 - Popover closure does not affect work; quit confirmation; interrupted-job recovery; orphan sweep.
 - Persist bounded history; explicit retry action for failed/cancelled/interrupted jobs.
 
@@ -799,7 +799,7 @@ All product decisions are confirmed. Phase 0 may still surface new questions; ad
 | D4 | Keeping yt-dlp current | Sparkle 2 plus frequent releases driven by scheduled bump CI. No separate yt-dlp-only updater. |
 | D5 | Default video preset | **Compatible (Mac), 1080p maximum.** |
 | D6 | Menu-bar host | `MenuBarExtra`; `NSStatusItem` fallback only if the Phase 0 spike fails. Pasting a URL into the popover is the only requirement. |
-| D7 | Cancel semantics | Atomic downloads: cancel, failure, and interruption delete the temp directory immediately; retry restarts from zero. |
+| D7 | Cancel semantics | Atomic downloads: partials stay in the job temp directory; cancel/failure/interruption keep them for resume, and retry continues with `--continue`. Partials expire after 7 days. |
 | D8 | Live streams | Rejected unless finished and downloadable as a normal video. |
 | D9 | Entry points | Paste and clipboard suggestion only. |
 | D10 | Extra features | No subtitles or SponsorBlock. Audio metadata/thumbnail embedding only. |
@@ -825,7 +825,7 @@ Every invocation of yt-dlp (probe and download) starts from this baseline. Flags
 --paths  home:<destination>
 -o  "%(title).150B [%(id)s].%(ext)s"
 --no-overwrites
---no-continue
+--continue
 --progress
 --progress-template "download:<nonce> %(progress)j"        [VERIFY]
 --progress-template "postprocess:<nonce> %(progress)j"     [VERIFY]
@@ -867,7 +867,7 @@ Seed `Tests/Fixtures/stderr/` with real captured samples for at least: URL unsup
 - **Yab:** Swift reader is the only implementation; no export hook. Chromium-only scope confirmed. If the Phase 0 spike finds it unviable, Yab support is dropped from v1 rather than reintroducing Python.
 - **License:** AGPL-3.0-or-later; public-release work (notarization pipeline for distribution, hosting, legal posture) deferred, with the pipeline exercised once in Phase 0.
 - **Default preset:** Compatible (Mac) at 1080p.
-- **Atomic downloads:** cancel/failure/interruption delete partials immediately; no resume; retry restarts from zero; `--no-continue` added to the baseline.
+- **Atomic downloads (superseded):** cancel/failure/interruption keep partials in the job temp directory for resume; `--continue` is used, partials expire after 7 days, and Settings can clear them. The destination still only receives verified files.
 - **Live streams:** rejected unless finished (`post_live` treated as "still processing").
 - **Entry points:** paste and clipboard suggestion only; drag-and-drop, URL scheme, hotkey, Share extension, and menu-bar-icon drops removed from scope; `NSStatusItem` no longer needed for any feature.
 - **Scope:** subtitles and SponsorBlock out; audio metadata/thumbnail embedding kept.

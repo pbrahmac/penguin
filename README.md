@@ -12,8 +12,8 @@ Penguin makes common media downloads easier to start and monitor without replaci
 - A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
 - Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
 - A serial queue with progress and cancellation.
-- Atomic downloads: a download either finishes and appears in your destination folder, or leaves nothing behind.
-- Recent-download history.
+- Resumable downloads: partial files stay in Penguin's cache, so a retry or relaunch continues where it stopped. Only a finished, verified file is moved into your destination folder.
+- Recent-download history that removes entries whose file you deleted from disk.
 - Optional browser-cookie support for sites where you are authorized to access the content.
 - Includes compatible, signed yt-dlp, ffmpeg/ffprobe, and a JavaScript runtime that yt-dlp needs for some sites; no separate installation is required.
 
@@ -46,7 +46,9 @@ Penguin is not notarized. On first launch macOS may say the developer cannot be 
 
 Sites change often, and yt-dlp is updated frequently to keep up, so Penguin ships releases with a newer bundled yt-dlp.
 
-**Settings › General › Check Now** compares Penguin's version with the newest release on [GitHub](https://github.com/pbrahmac/penguin/releases). When a newer release exists, Penguin says so and links to its DMG. Automatic checks run at launch unless you turn them off. If a download fails because a site has changed, Penguin also offers to check for an update.
+**Settings › General › Check Now** compares Penguin's version with the newest release on [GitHub](https://github.com/pbrahmac/penguin/releases). When a newer release exists, Penguin says so and links to its DMG. Automatic checks run at launch and once a day while Penguin is open (unless you turn them off).
+
+An available update is hard to miss: the menu-bar icon changes, the popover shows a **Download** banner, and Settings shows the new version. If notifications are allowed, Penguin can also post one alert per new version; that is a separate toggle in Settings. If a download fails because a site has changed, Penguin also offers to check for an update.
 
 A future signed build can use [Sparkle](https://sparkle-project.org/) for in-app installation when an appcast and EdDSA key are configured. The bundled tools are never replaced silently outside of a signed Penguin update.
 
@@ -144,8 +146,9 @@ See [`PROGRESS.md`](PROGRESS.md) for the phase-by-phase state and
 - The default Compatible preset is capped at 1080p, because H.264 often tops out there. Choosing "Best available" may produce WebM/MKV files with VP9/AV1 video that QuickTime cannot play. Penguin reports the actual file type and codecs that were downloaded.
 - MP4 is a merge preference, not a guarantee that every source can be losslessly converted to MP4.
 - Downloads run serially. You can queue another link while one is active; closing the menu-bar popover does not cancel the active download.
-- Downloads are atomic. Cancelling, failing, or quitting mid-download deletes the partial files immediately, and retrying starts over from the beginning. Nothing half-finished appears in your destination folder.
-- If the app quits, the running download is stopped. Interrupted downloads are not silently retried on relaunch; you can retry them yourself.
+- Partial files are kept in Penguin's own temp directory so a retry can resume where it stopped. Finished files are moved into the destination folder only after they are verified, so the destination never sees a half-finished file.
+- Unfinished partial files are removed after 7 days without activity. You can clear them sooner in **Settings › Downloads › Clear…**.
+- If the app quits, the running download is stopped and kept as interrupted; **Retry** resumes it. A transient network failure also gets one automatic retry after a short delay.
 - Subtitles and SponsorBlock are not supported.
 
 ## Privacy and security

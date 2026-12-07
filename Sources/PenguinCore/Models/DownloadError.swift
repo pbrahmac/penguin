@@ -193,7 +193,7 @@ extension DownloadErrorKind {
         case .cancelled:
             return .init(message: "Download cancelled.", isRetryable: false, action: nil)
         case .interrupted:
-            return .init(message: "The download was interrupted (the app quit or the Mac slept). Retry to start over.", isRetryable: true, action: .retry)
+            return .init(message: "The download was interrupted (the app quit or the Mac slept). Retry to resume where it stopped.", isRetryable: true, action: .retry)
         case .unknown:
             return .init(message: "The download failed for an unknown reason. The technical details may help with troubleshooting.", isRetryable: true, action: .retry)
         }

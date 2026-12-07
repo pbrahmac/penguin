@@ -78,7 +78,9 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 
 - [x] Sparkle 2 linked, copied into the bundle, signed, and wired to Settings (automatic checks + Check Now)
 - [x] GitHub Releases update checks when Sparkle has no feed: version comparison, automatic launch check, status in Settings, and a link to the release DMG (`PenguinGitHubRepository`)
+- [x] Update visibility and automatic checks: daily background check, menu-bar icon change, popover banner, and an optional once-per-version notification
 - [x] Update deferred while a download is active
+- [x] Resume partial downloads: per-job temp files survive failure/cancel/quit, retries share the original directory, 7-day expiry, manual **Clear Partial Downloads**, and one automatic retry for transient network failures
 - [x] `scripts/bump-yt-dlp.sh` (check/apply, tests, canary) and scheduled CI workflow
 - [x] `scripts/make-appcast.sh` (wraps Sparkle `generate_appcast`)
 - [x] Third-party notices, LICENSE, README updates, app icon, versioning
@@ -94,7 +96,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 ## Verification snapshot
 
 - `swift build` passes with no errors or warnings.
-- `swift test`: 63 tests in 14 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, recorded real-output fixtures, release-version comparison and GitHub release decoding).
+- `swift test`: 67 tests in 15 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, recorded real-output fixtures, release-version comparison, GitHub release decoding, and partial-download retention/flush).
 - `PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary` passes against archive.org.
 - `./build.sh` produces `dist/Penguin.app`; bundled yt-dlp 2026.11.23, FFmpeg 9.1, Deno 2.9.8 report correctly from inside the bundle.
 - Recorded probe, progress, postprocess, and error fixtures from the pinned build are decoded by the test suite.

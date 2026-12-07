@@ -42,7 +42,13 @@ public struct PenguinPaths: Sendable, Equatable {
     public var probeCache: URL { caches.appendingPathComponent("probes", isDirectory: true) }
 
     public func jobTempDirectory(jobID: UUID) -> URL {
-        jobsDirectory.appendingPathComponent(jobID.uuidString.lowercased(), isDirectory: true)
+        jobTempDirectory(name: jobID.uuidString.lowercased())
+    }
+
+    /// The persistent working directory for a job. The directory name is stored
+    /// on the job so a retry can resume the same partial files.
+    public func jobTempDirectory(name: String) -> URL {
+        jobsDirectory.appendingPathComponent(name, isDirectory: true)
     }
 
     public func pidFile(jobID: UUID) -> URL {

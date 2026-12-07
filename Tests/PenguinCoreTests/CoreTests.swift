@@ -98,7 +98,7 @@ struct ArgumentTests {
         #expect(invocation.arguments.contains("--no-playlist"))
         #expect(invocation.arguments.contains("--no-update"))
         #expect(invocation.arguments.contains("--no-plugin-dirs"))
-        #expect(invocation.arguments.contains("--no-continue"))
+        #expect(invocation.arguments.contains("--continue"))
         #expect(invocation.arguments.contains("--no-overwrites"))
         #expect(invocation.arguments.contains("--ffmpeg-location"))
         #expect(invocation.arguments.contains { $0.hasPrefix("deno:") })
@@ -235,6 +235,7 @@ struct ErrorClassifierTests {
 struct JobStateTests {
     @Test func happyPaths() {
         #expect(JobState.queued.canTransition(to: .probing))
+        #expect(JobState.queued.canTransition(to: .awaitingConfirmation))
         #expect(JobState.probing.canTransition(to: .downloading))
         #expect(JobState.downloading.canTransition(to: .processing))
         #expect(JobState.processing.canTransition(to: .completed))
