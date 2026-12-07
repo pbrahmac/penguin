@@ -43,6 +43,7 @@ of design and implementation.
 | 13 | Browser share extension | P3 | M | Depends on the URL scheme |
 | 14 | SponsorBlock marking/removal | P3 | S–M | Policy and UX decision |
 | 15 | Import/export and storage dashboard | P3 | S | Backup, migration, cache visibility |
+| 16 | Scheduled downloads / time windows | P3 | M | Niche; only if a real workflow needs it |
 
 **Recommended order:** clip downloads first, then the URL scheme. The two are
 independent, but the scheme's parameter grammar should include the clip range
