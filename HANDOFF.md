@@ -8,7 +8,7 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 
 - Branch: `main` (the implementation branch was merged in PR #1).
 - Repository visibility: **public**.
-- Released: `v0.1.2`, marked **Latest** on GitHub. The moving `latest` git tag
+- Released: `v0.1.3`, marked **Latest** on GitHub. The moving `latest` git tag
   points at the same commit as the newest `vX.Y.Z` tag.
 - **Check Now** compares the app version with
   `https://api.github.com/repos/pbrahmac/penguin/releases/latest` when Sparkle
@@ -23,7 +23,7 @@ time. Read this first, then `PROGRESS.md`, then the relevant section of
 - Phases 0–6 are implemented and tested; Phase 7 is implemented except for
   operations that need a Developer ID certificate, a hosted appcast, or a clean
   second Mac.
-- `swift build` passes. `swift test` passes 67 tests in 15 suites.
+- `swift build` passes. `swift test` passes 72 tests in 16 suites.
 - `./build.sh` produces `dist/Penguin.app` and verifies the bundle.
 - `./scripts/make-dmg.sh` produces a drag-to-Applications disk image and
   verifies the mounted app.
