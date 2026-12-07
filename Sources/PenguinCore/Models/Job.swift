@@ -55,8 +55,9 @@ public enum JobState: String, Codable, Sendable, CaseIterable {
         switch self {
         case .queued:
             // Collection items and confirmed previews go straight to download;
-            // top-level links probe first.
-            return [.probing, .downloading, .processing, .cancelled, .interrupted].contains(newState)
+            // top-level links probe first. A cached probe can still raise a
+            // duplicate or disk-space confirmation before the download starts.
+            return [.probing, .downloading, .processing, .awaitingConfirmation, .cancelled, .interrupted].contains(newState)
         case .probing:
             return [.awaitingConfirmation, .downloading, .processing, .failed, .cancelled, .interrupted].contains(newState)
         case .awaitingConfirmation:

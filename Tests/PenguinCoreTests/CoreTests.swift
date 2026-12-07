@@ -235,6 +235,7 @@ struct ErrorClassifierTests {
 struct JobStateTests {
     @Test func happyPaths() {
         #expect(JobState.queued.canTransition(to: .probing))
+        #expect(JobState.queued.canTransition(to: .awaitingConfirmation))
         #expect(JobState.probing.canTransition(to: .downloading))
         #expect(JobState.downloading.canTransition(to: .processing))
         #expect(JobState.processing.canTransition(to: .completed))

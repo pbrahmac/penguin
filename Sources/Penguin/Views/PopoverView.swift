@@ -51,7 +51,10 @@ struct PopoverView: View {
             footer
         }
         .frame(width: 404, height: 624)
-        .task { state.refreshClipboardSuggestion() }
+        .task {
+            state.refreshClipboardSuggestion()
+            state.refreshHistory()
+        }
     }
 
     private var isEmpty: Bool {

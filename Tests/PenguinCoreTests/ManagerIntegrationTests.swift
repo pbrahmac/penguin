@@ -121,6 +121,113 @@ struct DownloadManagerIntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: tempDirectory.path))
     }
 
+    // MARK: - Duplicates and deleted files
+
+    @Test func videoDoesNotCollideWithAnAudioDownloadOfTheSameMedia() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+
+        let audioID = try await manager.enqueue(
+            url: url, mode: .audio, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let audioPreview = try await env.waitForJob(manager) {
+            $0.id == audioID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: audioPreview.id)
+        let audio = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == audioID && $0.state.isTerminal
+        }
+        #expect(audio.state == .completed)
+
+        let videoID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let videoPreview = try await env.waitForJob(manager) {
+            $0.id == videoID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: videoPreview.id)
+        let video = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == videoID && $0.state.isTerminal
+        }
+        #expect(video.state == .completed, "video was blocked by an audio entry")
+    }
+
+    @Test func deletedOutputIsPrunedFromHistoryAndDoesNotBlock() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+
+        let firstID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let firstPreview = try await env.waitForJob(manager) {
+            $0.id == firstID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: firstPreview.id)
+        let first = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == firstID && $0.state.isTerminal
+        }
+        #expect(first.state == .completed)
+        let output = try #require(first.outputPath)
+        try FileManager.default.removeItem(atPath: output)
+
+        let secondID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let secondPreview = try await env.waitForJob(manager) {
+            $0.id == secondID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: secondPreview.id)
+        let second = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == secondID && $0.state.isTerminal
+        }
+        #expect(second.state == .completed, "a deleted file still blocked the download")
+
+        let history = await manager.currentHistory()
+        #expect(history.count == 1)
+        #expect(history.first?.jobID == secondID)
+    }
+
+    @Test func confirmingADuplicateDownloadsAgainInsteadOfRePrompting() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+
+        let firstID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let firstPreview = try await env.waitForJob(manager) {
+            $0.id == firstID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: firstPreview.id)
+        _ = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == firstID && $0.state.isTerminal
+        }
+
+        let secondID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let secondPreview = try await env.waitForJob(manager) {
+            $0.id == secondID && $0.pendingConfirmation == .preview
+        }
+        await manager.confirm(jobID: secondPreview.id)
+
+        let duplicate = try await env.waitForJob(manager) {
+            $0.id == secondID && $0.pendingConfirmation == .duplicate
+        }
+        #expect(duplicate.state == .awaitingConfirmation)
+
+        await manager.confirm(jobID: secondID)
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == secondID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "Download Again re-prompted or stalled")
+    }
+
     // MARK: - Cancellation
 
     @Test func cancellationStopsProcessAndMarksJobCancelled() async throws {

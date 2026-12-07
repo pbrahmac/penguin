@@ -116,6 +116,24 @@ public actor Store {
         try write(history, to: paths.historyFile)
     }
 
+    /// Drops completed entries whose file was deleted from disk. Entries on an
+    /// unavailable volume are kept until the folder is reachable again.
+    @discardableResult
+    public func pruneMissingHistoryFiles() throws -> Int {
+        let kept = history.entries.filter { !$0.outputFileIsMissing }
+        let removed = history.entries.count - kept.count
+        guard removed > 0 else { return 0 }
+        let previous = history.entries
+        history.entries = kept
+        do {
+            try write(history, to: paths.historyFile)
+        } catch {
+            history.entries = previous
+            throw error
+        }
+        return removed
+    }
+
     public func clearHistory() throws {
         history = HistoryEnvelope()
         try write(history, to: paths.historyFile)

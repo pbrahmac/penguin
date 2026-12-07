@@ -330,6 +330,12 @@ final class AppState {
         }
     }
 
+    /// Reconciles history with the destination folder. A file deleted in Finder
+    /// disappears from Recent instead of blocking a later download.
+    func refreshHistory() {
+        Task { await manager?.pruneMissingHistory() }
+    }
+
     func flushPartialDownloads() {
         guard let manager, !partialDownloads.isEmpty else { return }
         let summary = partialDownloads

@@ -12,8 +12,8 @@ Penguin makes common media downloads easier to start and monitor without replaci
 - A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
 - Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
 - A serial queue with progress and cancellation.
-- Atomic downloads: a download either finishes and appears in your destination folder, or leaves nothing behind.
-- Recent-download history.
+- Resumable downloads: partial files stay in Penguin's cache, so a retry or relaunch continues where it stopped. Only a finished, verified file is moved into your destination folder.
+- Recent-download history that removes entries whose file you deleted from disk.
 - Optional browser-cookie support for sites where you are authorized to access the content.
 - Includes compatible, signed yt-dlp, ffmpeg/ffprobe, and a JavaScript runtime that yt-dlp needs for some sites; no separate installation is required.
 

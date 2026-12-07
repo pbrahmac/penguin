@@ -46,6 +46,7 @@ struct HistoryView: View {
             }
         }
         .frame(minWidth: 480, minHeight: 420)
+        .task { state.refreshHistory() }
         .onChange(of: state.history.count) { _, _ in
             // Keep the window honest if entries are cleared elsewhere.
         }

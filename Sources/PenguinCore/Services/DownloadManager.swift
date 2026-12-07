@@ -123,6 +123,9 @@ public actor DownloadManager {
     private var pendingCollectionEntries: [UUID: [ProbeEntry]] = [:]
     private var duplicateMatches: [UUID: HistoryEntry] = [:]
     private var diskChecks: [UUID: DiskSpaceCheck] = [:]
+    /// Jobs whose duplicate or low-disk warning the person already accepted.
+    private var duplicateOverrides: Set<UUID> = []
+    private var diskOverrides: Set<UUID> = []
 
     private var isLoopRunning = false
     private var isShuttingDown = false
@@ -176,6 +179,7 @@ public actor DownloadManager {
             history: history
         )
         await manager.recoverInterrupted(queue: &queue)
+        await manager.pruneMissingHistory()
         await manager.refreshDependencies()
         await manager.publish()
         await manager.startQueue()
@@ -384,6 +388,7 @@ public actor DownloadManager {
             await confirmCollection(index: index, limit: collectionLimit)
         case .duplicate:
             duplicateMatches[jobID] = nil
+            duplicateOverrides.insert(jobID)
             jobs[index].pendingConfirmation = nil
             _ = transition(&jobs[index], to: .queued)
             await persistQueue()
@@ -391,6 +396,9 @@ public actor DownloadManager {
             await startQueue()
         case .lowDiskSpace, .playlistContainer:
             diskChecks[jobID] = nil
+            if jobs[index].pendingConfirmation == .lowDiskSpace {
+                diskOverrides.insert(jobID)
+            }
             jobs[index].pendingConfirmation = nil
             _ = transition(&jobs[index], to: .queued)
             await persistQueue()
@@ -534,10 +542,11 @@ public actor DownloadManager {
         }
         if jobID == activeJobID { return }
         let removed = jobs.filter { $0.id == jobID || $0.parentID == jobID }
-        for removedJob in removed { cancelAutomaticRetry(for: removedJob.id) }
+        for removedJob in removed {
+            cancelAutomaticRetry(for: removedJob.id)
+            forgetConfirmation(for: removedJob.id)
+        }
         jobs.removeAll { $0.id == jobID || $0.parentID == jobID }
-        duplicateMatches[jobID] = nil
-        diskChecks[jobID] = nil
         pendingCollectionEntries[jobID] = nil
         probeCache[jobID] = nil
         removeUnusedPartials(for: removed)
@@ -547,7 +556,10 @@ public actor DownloadManager {
 
     public func clearFinished() async {
         let removed = jobs.filter { $0.state.isTerminal && $0.id != activeJobID }
-        for job in removed { cancelAutomaticRetry(for: job.id) }
+        for job in removed {
+            cancelAutomaticRetry(for: job.id)
+            forgetConfirmation(for: job.id)
+        }
         jobs.removeAll { $0.state.isTerminal && $0.id != activeJobID }
         removeUnusedPartials(for: removed)
         await persistQueue()
@@ -555,11 +567,12 @@ public actor DownloadManager {
     }
 
     /// Explicit retry. Creates a fresh job so history keeps the original outcome;
-    /// the original temp directory is already gone, so this always starts at zero.
+    /// it reuses the original temp directory, so a retry resumes partial files.
     @discardableResult
     public func retry(jobID: UUID) async -> UUID? {
         guard let job = jobs.first(where: { $0.id == jobID }) else { return nil }
         cancelAutomaticRetry(for: jobID)
+        forgetConfirmation(for: jobID)
         var copy = Job(
             urlString: job.urlString,
             kind: job.kind == .collection ? .collection : .single,
@@ -698,6 +711,10 @@ public actor DownloadManager {
             return
         }
 
+        // A file deleted while Penguin was running must not block a fresh
+        // download through a stale duplicate entry.
+        await pruneMissingHistory()
+
         let probe: ProbeResult
         if let cached = probeCache[jobID] {
             probe = cached
@@ -806,7 +823,8 @@ public actor DownloadManager {
         }
 
         // Duplicate detection: same media ID already delivered or queued.
-        if let duplicate = findDuplicate(for: jobs[index]) {
+        // "Download Again" records an override so the next pass downloads.
+        if !duplicateOverrides.contains(jobID), let duplicate = findDuplicate(for: jobs[index]) {
             duplicateMatches[jobID] = duplicate
             jobs[index].pendingConfirmation = .duplicate
             _ = transition(&jobs[index], to: .awaitingConfirmation)
@@ -828,7 +846,7 @@ public actor DownloadManager {
             destination: settings.destinationURL,
             temp: paths.tempDirectory
         )
-        if check.isLow {
+        if check.isLow && !diskOverrides.contains(jobID) {
             diskChecks[jobID] = check
             jobs[index].pendingConfirmation = .lowDiskSpace
             _ = transition(&jobs[index], to: .awaitingConfirmation)
@@ -1459,6 +1477,30 @@ public actor DownloadManager {
         return partialStore.flushAll(except: protected)
     }
 
+    /// Drops history entries whose downloaded file was deleted. Called at
+    /// launch, before duplicate checks, periodically, and when history opens.
+    @discardableResult
+    public func pruneMissingHistory() async -> Int {
+        do {
+            let removed = try await store.pruneMissingHistoryFiles()
+            guard removed > 0 else { return 0 }
+            history = await store.currentHistory()
+            duplicateMatches = duplicateMatches.filter { !$0.value.outputFileIsMissing }
+            await publish()
+            return removed
+        } catch {
+            PenguinLog.persistence.error("Could not prune history: \(String(describing: error), privacy: .public)")
+            return 0
+        }
+    }
+
+    private func forgetConfirmation(for jobID: UUID) {
+        duplicateOverrides.remove(jobID)
+        diskOverrides.remove(jobID)
+        duplicateMatches[jobID] = nil
+        diskChecks[jobID] = nil
+    }
+
     private func startPartialMaintenance() {
         partialMaintenanceTask?.cancel()
         partialMaintenanceTask = Task { [weak self] in
@@ -1466,6 +1508,7 @@ public actor DownloadManager {
                 try? await Task.sleep(for: .seconds(6 * 60 * 60))
                 guard !Task.isCancelled, let self else { return }
                 await self.flushExpiredPartials()
+                await self.pruneMissingHistory()
             }
         }
     }
@@ -1502,12 +1545,20 @@ public actor DownloadManager {
     private func findDuplicate(for job: Job) -> HistoryEntry? {
         guard let mediaID = job.mediaID, !mediaID.isEmpty else { return nil }
         if let entry = history.first(where: {
-            $0.mediaID == mediaID && $0.outcome == .completed && $0.mode == job.mode
+            $0.mediaID == mediaID &&
+            $0.outcome == .completed &&
+            $0.mode == job.mode &&
+            !$0.outputFileIsMissing
         }) {
             return entry
         }
+        // Video and audio of the same media are separate downloads. A finished
+        // job whose file was deleted is not a duplicate either.
         if let existing = jobs.first(where: {
-            $0.id != job.id && $0.mediaID == mediaID && ($0.state == .completed || $0.state == .downloading)
+            $0.id != job.id &&
+            $0.mediaID == mediaID &&
+            $0.mode == job.mode &&
+            ($0.state == .downloading || ($0.state == .completed && !OutputFileAvailability.isMissing($0.outputPath)))
         }) {
             return HistoryEntry(
                 jobID: existing.id,
