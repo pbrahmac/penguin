@@ -7,7 +7,7 @@
 #   ./build.sh --no-sign       # leave the bundle unsigned
 #   VERSION=0.2.0 BUILD_NUMBER=7 ./build.sh
 #
-# Developer ID signing and notarization live in scripts/sign-and-notarize.sh.
+# Developer ID signing and notarization live in _tools/sign-and-notarize.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,13 +35,13 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ ! -x "$ROOT/scripts/verify-tools.sh" ]]; then
-  echo "error: scripts/verify-tools.sh is missing or not executable" >&2
+if [[ ! -x "$ROOT/_tools/verify-tools.sh" ]]; then
+  echo "error: _tools/verify-tools.sh is missing or not executable" >&2
   exit 1
 fi
 
 echo "▸ Verifying pinned tools"
-"$ROOT/scripts/verify-tools.sh"
+"$ROOT/_tools/verify-tools.sh"
 
 echo "▸ Building Penguin ($CONFIGURATION, arm64)"
 swift build -c "$CONFIGURATION" --arch arm64
@@ -105,16 +105,16 @@ sed -e "s|__VERSION__|$VERSION|g" \
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
 echo "▸ Writing third-party notices"
-python3 "$ROOT/scripts/make-notices.py" > "$CONTENTS/Resources/THIRD_PARTY_NOTICES.txt"
+python3 "$ROOT/_tools/make-notices.py" > "$CONTENTS/Resources/THIRD_PARTY_NOTICES.txt"
 cp "$ROOT/LICENSE" "$CONTENTS/Resources/LICENSE.txt" 2>/dev/null || true
 
 if [[ "$SIGN" -eq 1 ]]; then
   echo "▸ Ad-hoc signing nested code and the app"
-  "$ROOT/scripts/sign-adhoc.sh" "$APP"
+  "$ROOT/_tools/sign-adhoc.sh" "$APP"
 fi
 
 echo "▸ Verifying bundle"
-"$ROOT/scripts/verify-bundle.sh" "$APP"
+"$ROOT/_tools/verify-bundle.sh" "$APP"
 
 echo
 echo "✓ Built $APP"

@@ -1,8 +1,12 @@
 # Penguin — Implementation Progress
 
-Branch: `deepseek-implementation`
+Status board. [AGENTS.md](AGENTS.md) routes; [_shared/CONTEXT.md](_shared/CONTEXT.md)
+holds the factory reference and the checks that stop a run.
+
+Branch: `main` (implementation branch merged in PR #1)
 Started: 2026-12-02
-Plan: `PLAN.md` (revision 3)
+Plan: [_shared/spec.md](_shared/spec.md) (revision 3)
+Released: `v0.1.3`, marked Latest on GitHub; the moving `latest` tag points at the same commit.
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked/externally limited
 
@@ -10,7 +14,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 
 - Each phase is implemented, compiled, and tested before moving on.
 - Commits are small and traceable; one or more per phase.
-- Anything that cannot be verified on this machine is marked `[!]` and documented in `HANDOFF.md` / `docs/signing.md`.
+- Anything that cannot be verified on this machine is marked `[!]` and documented in [_shared/environment.md](_shared/environment.md) / [_shared/signing.md](_shared/signing.md).
 
 ## Phase 0 — Walking skeleton and risk spikes
 
@@ -20,10 +24,10 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - [x] Capture real output fixtures (probe JSON, progress, stderr corpus seeds)
 - [x] `posix_spawn` process-group runner spike (SIGINT→SIGTERM→SIGKILL)
 - [x] MenuBarExtra host spike (focus, paste, settings window, file panels)
-- [x] Yab cookie spike → `docs/yab-cookies.md`
-- [x] FFmpeg build/config decision → `docs/ffmpeg-build.md`
+- [x] Yab cookie spike → `_shared/yab-cookies.md`
+- [x] FFmpeg build/config decision → `_shared/ffmpeg-build.md`
 - [x] Walking-skeleton app downloads a real video end to end (real-download canary)
-- [!] Developer ID signing, hardened runtime, notarization, clean-Mac run — no certificate on this machine; pipeline written in `scripts/sign-and-notarize.sh` and documented in `docs/signing.md`
+- [!] Developer ID signing, hardened runtime, notarization, clean-Mac run — no certificate on this machine; pipeline written in `_tools/sign-and-notarize.sh` and documented in `_shared/signing.md`
 
 ## Phase 1 — Foundation and bundled dependencies
 
@@ -81,17 +85,17 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - [x] Update visibility and automatic checks: daily background check, menu-bar icon change, popover banner, and an optional once-per-version notification
 - [x] Update deferred while a download is active
 - [x] Resume partial downloads: per-job temp files survive failure/cancel/quit, retries share the original directory, 7-day expiry, manual **Clear Partial Downloads**, and one automatic retry for transient network failures
-- [x] `scripts/bump-yt-dlp.sh` (check/apply, tests, canary) and scheduled CI workflow
-- [x] `scripts/make-appcast.sh` (wraps Sparkle `generate_appcast`)
+- [x] `_tools/bump-yt-dlp.sh` (check/apply, tests, canary) and scheduled CI workflow
+- [x] `_tools/make-appcast.sh` (wraps Sparkle `generate_appcast`)
 - [x] Third-party notices, LICENSE, README updates, app icon, versioning
 - [x] `build.sh` assembles a launchable arm64 app with pinned helpers
-- [x] `scripts/sign-and-notarize.sh` Developer ID pipeline (written, not runnable here)
+- [x] `_tools/sign-and-notarize.sh` Developer ID pipeline (written, not runnable here)
 - [!] Public appcast hosting / Sparkle self-update from a previous release — needs a feed URL, EdDSA key, and a hosted archive
-- [!] Developer ID signing / notarization / clean-Mac Gatekeeper test — no certificate on this machine; see `docs/signing.md`
+- [!] Developer ID signing / notarization / clean-Mac Gatekeeper test — no certificate on this machine; see `_shared/signing.md`
 - [x] Valid app-level seal: helpers live in `Contents/Resources/Tools` (sealed as data), every nested Mach-O is signed, and `codesign --verify --strict` passes
-- [x] Drag-to-Applications disk image (`scripts/make-dmg.sh`, dmgbuild-based, with generated background and Finder layout)
+- [x] Drag-to-Applications disk image (`_tools/make-dmg.sh`, dmgbuild-based, with generated background and Finder layout)
 - [x] Dock icon matches the menu-bar bird mark on the teal gradient
-- [x] Release automation: `scripts/tag-release.sh` pushes `vX.Y.Z` and force-moves the `latest` tag; GitHub releases are published with `--latest`
+- [x] Release automation: `_tools/tag-release.sh` pushes `vX.Y.Z` and force-moves the `latest` tag; GitHub releases are published with `--latest`
 
 ## Verification snapshot
 
@@ -101,8 +105,8 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - `./build.sh` produces `dist/Penguin.app`; bundled yt-dlp 2026.11.23, FFmpeg 9.1, Deno 2.9.8 report correctly from inside the bundle.
 - Recorded probe, progress, postprocess, and error fixtures from the pinned build are decoded by the test suite.
 - The app launches as an `LSUIElement` menu-bar process.
-- `scripts/verify-bundle.sh` passes architecture, metadata, icon, notices, and the strict code-signature check.
-- `scripts/make-dmg.sh` builds a 600×400 drag-to-Applications disk image; the mounted app passes `codesign --verify --strict` and the `.DS_Store` layout matches the generated background.
+- `_tools/verify-bundle.sh` passes architecture, metadata, icon, notices, and the strict code-signature check.
+- `_tools/make-dmg.sh` builds a 600×400 drag-to-Applications disk image; the mounted app passes `codesign --verify --strict` and the `.DS_Store` layout matches the generated background.
 - `v0.1.3` is published on GitHub as the **Latest** release with a DMG, checksum, and notices; the `latest` git tag points at the same commit.
 - A Yab cookie jar generated by Penguin (real database, real Keychain key) is accepted by yt-dlp and resolves a public YouTube video.
 
@@ -111,5 +115,5 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 1. Run the Developer ID pipeline, notarize, staple, and test Gatekeeper on a clean Mac when a certificate is available.
 2. Confirm an “Always Allow” decision for Yab's Keychain item persists across launches of a stable signed build; the reader caches the derived key per process and the app now has a valid seal.
 3. Exercise a real Sparkle update from a previous release once a feed URL and EdDSA key exist.
-4. Run `scripts/build-ffmpeg.sh` and host its archive before a public release; the development bundle currently uses the GPL martin-riedl build and says so in the notices.
+4. Run `_tools/build-ffmpeg.sh` and host its archive before a public release; the development bundle currently uses the GPL martin-riedl build and says so in the notices.
 5. Migrate interpolated user-facing strings to `String(localized:)` as translations are added.

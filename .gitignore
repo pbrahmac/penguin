@@ -5,7 +5,7 @@ dist/
 *.xcodeproj
 *.xcworkspace
 
-# Fetched third-party tools (pinned in Tools/manifest.json, installed by scripts/fetch-tools.sh)
+# Fetched third-party tools (pinned in Tools/manifest.json, installed by _tools/fetch-tools.sh)
 Tools/.cache/
 Tools/yt-dlp/
 Tools/bin/

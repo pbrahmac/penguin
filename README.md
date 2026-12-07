@@ -77,23 +77,14 @@ Cookie support does not guarantee that a website will accept a session. Cookies 
 
 ## Current status
 
-Penguin is in early development. The implementation plan is being built in phases:
+Penguin is in early development. The single status board is
+[PROGRESS.md](PROGRESS.md): phase checklist, verification snapshot, and known
+gaps. Notarization and clean-Mac Gatekeeper validation remain externally limited
+(no certificate on the development machine; see
+[_shared/signing.md](_shared/signing.md)).
 
-- [x] Product direction and implementation plan
-- [x] Bundled tools, process control, and technical spikes
-- [x] Swift package and menu-bar app foundation
-- [x] Bundled dependency validation and manual executable-path overrides
-- [x] Basic public video download without cookies
-- [x] Queue, progress, and cancellation
-- [x] Recent-download history
-- [x] Video quality and audio options
-- [x] Manual and browser cookie support
-- [x] Yab Chromium cookie reader
-- [x] Playlist/channel confirmation and finite limits
-- [~] In-app updates and release packaging (Sparkle is wired; a feed and Developer ID certificate are needed to ship)
-- [!] Notarization and clean-Mac Gatekeeper validation (no certificate on the development machine; see `docs/signing.md`)
-
-A checked item indicates project planning or implementation status only; it does not imply a public release is available.
+A checked item there indicates project planning or implementation status only;
+it does not imply a public release is available.
 
 Planned work is prioritized in [`ROADMAP.md`](ROADMAP.md).
 
@@ -104,18 +95,18 @@ The project uses Swift Package Manager and includes a `build.sh` script to assem
 The build requires Xcode with the macOS 26 SDK and Swift 6. From the repository root:
 
 ```bash
-./scripts/fetch-tools.sh     # download the pinned tools into Tools/
+./_tools/fetch-tools.sh     # download the pinned tools into Tools/
 ./build.sh                   # assemble dist/Penguin.app
 open dist/Penguin.app
 
-./scripts/make-dmg.sh        # optional: drag-to-Applications disk image
+./_tools/make-dmg.sh        # optional: drag-to-Applications disk image
 ```
 
 The disk image needs `dmgbuild` (`python3 -m pip install --user dmgbuild`).
-The full release procedure is in [`docs/releasing.md`](docs/releasing.md).
+The full release procedure is in [`_shared/releasing.md`](_shared/releasing.md).
 
-The tools are pinned in `Tools/manifest.json`. `scripts/fetch-tools.sh`
-checks each download against its recorded SHA-256; `scripts/verify-tools.sh`
+The tools are pinned in `Tools/manifest.json`. `_tools/fetch-tools.sh`
+checks each download against its recorded SHA-256; `_tools/verify-tools.sh`
 then confirms the installed helpers are executable arm64 binaries. The app
 bundle contains yt-dlp, FFmpeg/ffprobe, Deno, and Sparkle; nothing else needs to
 be installed.
@@ -135,10 +126,10 @@ PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary
 
 A development build is ad-hoc signed and is not equivalent to a
 Developer ID-signed, notarized release. The release pipeline and its current
-limitation are documented in [`docs/signing.md`](docs/signing.md).
+limitation are documented in [`_shared/signing.md`](_shared/signing.md).
 
 See [`PROGRESS.md`](PROGRESS.md) for the phase-by-phase state and
-[`HANDOFF.md`](HANDOFF.md) for the latest handoff notes.
+[`AGENTS.md`](AGENTS.md) for how the repository is organized for agents.
 
 ## Download behavior and limitations
 
@@ -164,7 +155,7 @@ See [`PROGRESS.md`](PROGRESS.md) for the phase-by-phase state and
 
 ## Contributing
 
-Penguin is currently a personal project, but its source is public. Issues and pull requests are welcome, and the implementation plan in `PLAN.md` describes the intended scope and architecture.
+Penguin is currently a personal project, but its source is public. Issues and pull requests are welcome, and the implementation plan in [`_shared/spec.md`](_shared/spec.md) describes the intended scope and architecture.
 
 ## License
 
