@@ -30,25 +30,28 @@ of design and implementation.
 |---|------|------|--------|-------|
 | 1 | **Clip downloads by timestamp** | P1 — next | M–L | Requested; highest day-to-day value |
 | 2 | **`penguin://` URL scheme** | P1 — next | S–M | Requested; ship after clip grammar so it is complete |
-| 3 | Drag-and-drop and drop-on-icon | P2 | S | Natural macOS input path |
-| 4 | Saved presets and per-site rules | P2 | M | Removes repeated format choices |
-| 5 | Subtitle download and embedding | P2 | M | Revisit an earlier non-goal |
-| 6 | Chapter splitting and chapter picker | P2 | M | Natural follow-on to clips |
-| 7 | Filename templates and per-site folders | P2 | S–M | Keeps downloads organized |
-| 8 | Menu-bar progress and notification actions | P2 | S | The app lives in the menu bar |
-| 9 | History actions | P2 | S | Re-download, reveal, copy link, remove |
-| 10 | Playlist item picker | P3 | M | Current flow is confirm-with-limit |
-| 11 | Pause and configurable concurrency | P3 | M | Serial queue is the safe default |
-| 12 | Shortcuts.app actions / App Intents | P3 | S–M | Complements the URL scheme |
-| 13 | Browser share extension | P3 | M | Depends on the URL scheme |
-| 14 | SponsorBlock marking/removal | P3 | S–M | Policy and UX decision |
-| 15 | Import/export and storage dashboard | P3 | S | Backup, migration, cache visibility |
-| 16 | Scheduled downloads / time windows | P3 | M | Niche; only if a real workflow needs it |
+| 3 | **Automatic in-app updates (Sparkle)** | P1 — next | M | Release infrastructure; Sparkle is already linked |
+| 4 | Drag-and-drop and drop-on-icon | P2 | S | Natural macOS input path |
+| 5 | Saved presets and per-site rules | P2 | M | Removes repeated format choices |
+| 6 | Subtitle download and embedding | P2 | M | Revisit an earlier non-goal |
+| 7 | Chapter splitting and chapter picker | P2 | M | Natural follow-on to clips |
+| 8 | Filename templates and per-site folders | P2 | S–M | Keeps downloads organized |
+| 9 | Menu-bar progress and notification actions | P2 | S | The app lives in the menu bar |
+| 10 | History actions | P2 | S | Re-download, reveal, copy link, remove |
+| 11 | Playlist item picker | P3 | M | Current flow is confirm-with-limit |
+| 12 | Pause and configurable concurrency | P3 | M | Serial queue is the safe default |
+| 13 | Shortcuts.app actions / App Intents | P3 | S–M | Complements the URL scheme |
+| 14 | Browser share extension | P3 | M | Depends on the URL scheme |
+| 15 | SponsorBlock marking/removal | P3 | S–M | Policy and UX decision |
+| 16 | Import/export and storage dashboard | P3 | S | Backup, migration, cache visibility |
+| 17 | Scheduled downloads / time windows | P3 | M | Niche; only if a real workflow needs it |
 
 **Recommended order:** clip downloads first, then the URL scheme. The two are
 independent, but the scheme's parameter grammar should include the clip range
 from the start; shipping clips first avoids shipping a scheme and immediately
-revising it. If automation is more urgent than clipping, swap them.
+revising it. Automatic updates are release infrastructure rather than a new UI
+surface, so they can proceed in parallel once an appcast and signing key exist.
+If automation is more urgent than clipping, swap the first two.
 
 ---
 
@@ -175,6 +178,98 @@ penguin://download
 - Invoking the scheme while Penguin is running queues the item exactly once.
 - Parser tests cover percent-encoding, missing parameters, invalid values, and
   the accepted time formats shared with clipping.
+
+### 3. Automatic in-app updates (Sparkle)
+
+**User story:** Penguin notices a new release, downloads it, verifies it, quits,
+replaces itself, and relaunches — the person never fetches a DMG by hand.
+
+**Short answer:** yes. Sparkle 2 is already linked, bundled, and signed, and
+`UpdateController` already uses it when `SUFeedURL` and `SUPublicEDKey` are set.
+Without those values it falls back to the GitHub release check and opens the
+DMG. The missing work is the release feed and signing pipeline, not a new
+updater.
+
+**What Sparkle can do**
+
+- Check on a schedule and download in the background.
+- Verify the archive against the app's `SUPublicEDKey` before extracting it.
+- Replace the app in place, preserve its data, and relaunch it.
+- Install on quit by default, or immediately once active work has finished.
+  The current `shouldPostponeRelaunchForUpdate` delegate already waits for a
+  running download; the persisted queue and resumable partials make the
+  relaunch safe.
+- Be a fully automatic install after an opt-in, rather than only a prompt.
+
+**What is missing**
+
+1. **An EdDSA key pair.** Generate it once with Sparkle's `generate_keys`; put
+   the public key in `Info.plist` (`SUPublicEDKey`) and keep the private key in
+   the login Keychain or a release-only CI secret. The same public key must
+   stay in every release, because Sparkle will not accept an update that
+   silently drops or changes it.
+2. **A stable HTTPS appcast.** Generate it with `scripts/make-appcast.sh` (a
+   wrapper around `generate_appcast`) and host it somewhere that does not
+   change, such as GitHub Pages or
+   `https://github.com/pbrahmac/penguin/releases/latest/download/appcast.xml`.
+   The appcast must point at signed archives; keeping previous archives in the
+   same folder lets `generate_appcast` emit delta updates, which matters because
+   the bundled tools make the full DMG about 150 MB.
+3. **Release automation.** Each release needs to build the archive, sign it with
+   the EdDSA key, regenerate the appcast, upload both, and only then publish the
+   GitHub release. `build.sh` already accepts `SPARKLE_FEED_URL` and
+   `SPARKLE_PUBLIC_ED_KEY`; the release docs need to make those mandatory.
+4. **A setting and a policy.** Add an **Install updates automatically** option
+   (probably off by default, or “download automatically, install on quit”) and
+   wire it to Sparkle's `automaticallyDownloadsUpdates` / `SUAutomaticallyUpdate`
+   keys. Manual **Check Now** should still offer a normal Sparkle install prompt.
+   Silent installation while a download is running should always wait.
+5. **A first-adoption note.** The first release that contains the feed URL must
+   be installed by hand once; only releases after that can update themselves.
+
+**Ad-hoc signing vs. Developer ID**
+
+Auto-update does not strictly require a paid Apple Developer account. Sparkle
+supports an EdDSA-signed, ad-hoc-signed app — the Sparkle maintainers use that
+configuration for their own test app — and Sparkle removes the quarantine flag
+from the installed update. The current ad-hoc build can therefore be made
+self-updating.
+
+The catch is identity. An ad-hoc signature changes with every build, so macOS
+can treat each update as a different app for permission purposes. In practice
+that can re-prompt for Full Disk Access (needed for Safari cookies), Downloads
+or Desktop access, and Yab's Keychain “Always Allow” decision after an update.
+A Developer ID signature gives the app a stable identity and is the right
+long-term fix; notarization additionally removes the first-launch Gatekeeper
+warning for new users. Treat Developer ID as a prerequisite for offering
+automatic updates to anyone beyond this Mac, not as a prerequisite for making
+the mechanism work.
+
+**Safety and edge cases**
+
+- Auto-install only through Sparkle's EdDSA-verified path. Never auto-install
+  the GitHub fallback DMG, which has no update signature.
+- Keep the appcast on HTTPS and keep the private key out of the repository and
+  build artifacts.
+- Refuse to update when running from a read-only mount, a disk image, or a
+  translocated location; tell the person to move Penguin to Applications.
+- Preserve settings, queue, history, and partial downloads. Those live in
+  Application Support and the cache, so replacing the bundle should not touch
+  them; verify that after a real update.
+- If installation needs authorization (for example, a non-admin user updating
+  an app in `/Applications`), Sparkle will ask; do not describe that case as
+  fully silent.
+
+**Done when**
+
+- An older Sparkle-enabled build finds a test appcast, downloads the update,
+  verifies its EdDSA signature, installs it, and relaunches without a manual
+  DMG download.
+- A tampered or unsigned archive is rejected.
+- An update arriving during a download waits, then installs and leaves the
+  interrupted job resumable.
+- Settings, queue, history, and destination preferences survive the update.
+- Turning automatic installation off still allows manual checks and installs.
 
 ---
 
