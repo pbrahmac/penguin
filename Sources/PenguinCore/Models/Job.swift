@@ -117,7 +117,7 @@ public struct ProgressSnapshot: Codable, Sendable, Equatable {
     }
 
     public var isIndeterminate: Bool {
-        fraction == nil || stage == .probing || stage == .cutting
+        fraction == nil || stage == .probing
     }
 
     /// A conservative display fraction that never claims completion before the

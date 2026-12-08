@@ -10,7 +10,7 @@ produces:
   - ../objects/app/Job.md
   - ../objects/platform/PartialRecovery.md
 date: 2026-12-07
-branch: main
+branch: feature/clip-progress
 ---
 
 # download
@@ -45,7 +45,7 @@ silently downloading the whole item.
 4. Preview confirmation clamps an optional clip — `:384-397`; a later probe re-validates it — `:862-879`
 5. Enqueue and run serially — `:289`, `:708`, `:714`
 6. Mint a nonce per run and parse only tagged records — `:983-984`; `Sources/PenguinCore/Engine/ProgressParser.swift:72`
-7. A clipped run reports an indeterminate `cutting` stage, since the ranged downloader emits only a final record — `:953-954`
+7. A clipped run starts in `cutting`; ffmpeg's own stderr status lines become a fraction and ETA, and the finishing steps are named — `Sources/PenguinCore/Services/DownloadManager.swift:954`, `:1179-1230`; `Sources/PenguinCore/Engine/ProgressParser.swift:76`
 8. Keep partials on failure, remove them after the verified move — `:1164-1165`, `:1146`, `:620-621`
 9. Persist queue and history — `:1661`, `:1351`
 

@@ -204,8 +204,34 @@ struct DownloadManagerIntegrationTests {
         #expect(otherPreview.clip == otherClip)
     }
 
-    @Test func retryPreservesTheClipRange() async throws {
+    @Test func clippedDownloadReportsCutProgress() async throws {
         let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let clip = ClipRange(start: 5, end: 15)
+
+        let id = try await manager.enqueue(
+            url: "https://example.com/watch?v=abc", mode: .video, preset: .compatible,
+            maxHeight: 1080, audioFormat: .m4a, clip: clip
+        )
+        let preview = try await env.waitForJob(manager) { $0.id == id && $0.pendingConfirmation == .preview }
+        await manager.confirmPreview(jobID: preview.id, clip: clip)
+
+        // ffmpeg's stderr status lines must become a determinate cutting stage.
+        let cutting = try await env.waitForJob(manager, timeout: .seconds(10)) {
+            guard let progress = $0.progress, progress.stage == .cutting,
+                  let fraction = progress.fraction else { return false }
+            return $0.id == id && fraction > 0 && fraction < 1
+        }
+        #expect(cutting.progress?.fraction ?? 0 > 0)
+
+        let done = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == id && $0.state.isTerminal
+        }
+        #expect(done.state == .completed)
+    }
+
+    @Test func retryPreservesTheClipRange() async throws {        let env = try FakeEnvironment()
         defer { env.cleanup() }
         let manager = await env.openManager()
         let clip = ClipRange(start: 5, end: 15)
@@ -589,6 +615,22 @@ private struct FakeEnvironment {
       fi
       prev="$arg"
     done
+
+    # A ranged download is cut by ffmpeg, which reports media time on stderr
+    # with carriage returns. Emit a short burst so tests can observe the
+    # intermediate cutting progress.
+    is_clip=0
+    for arg in "$@"; do
+      if [ "$arg" = "--download-sections" ]; then is_clip=1; fi
+    done
+    if [ "$is_clip" = "1" ]; then
+      i=0
+      while [ "$i" -le 10 ]; do
+        printf 'frame=%s fps=30 time=00:00:%02d.00 speed=1.0x elapsed=0:00:%02d.00\r' "$i" "$i" "$i"
+        i=$((i + 1))
+        sleep 0.1
+      done
+    fi
 
     mkdir -p "$dest"
     name=$(basename "$url")

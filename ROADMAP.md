@@ -287,6 +287,51 @@ the mechanism work.
 - [ ] Settings, queue, history, and destination preferences survive the update.
 - [x] Turning automatic installation off still allows manual checks and installs.
 
+### 4. Clip progress feedback
+
+**User story:** “I clipped a ten-minute span and only saw ‘Cutting…’ with a bar
+that never moved; I couldn’t tell whether it was working or stuck.”
+
+**Why now:** clips are the one long operation with no incremental progress,
+because the ranged ffmpeg downloader emits only a final record. A vague stage
+makes a healthy download look hung, and it is the weakest part of the clip
+feature we just shipped.
+
+**Scope to discuss**
+
+- What the child actually exposes during a ranged run (ffmpeg's own time
+  output, the growing `.part` file, or nothing usable).
+- A real fetch-and-cut stage if any signal is available; otherwise an honest,
+  informative indeterminate state (range, length, elapsed time, expected size).
+- A distinct finishing stage for muxing/metadata/move, so “cutting” never covers
+  post-processing.
+- Cancel/retry behavior and what the active card shows for a clipped job.
+
+**Done when:** a clipped download shows meaningful progress or an honest
+elapsed-time state, the finishing steps are named, and a stuck run is
+distinguishable from a working one.
+
+**Status:** implemented. ffmpeg's own `time=` status lines are parsed into a
+percentage and ETA, the finishing steps are named, and a run with no status
+line falls back to the elapsed-time state. Verified against a real ffmpeg
+stderr capture and the fake toolchain; the in-app view still deserves a manual
+look.
+
+### 5. Menu-bar progress and notification actions
+
+**User story:** “I want to see how a download is doing without opening the
+popover, and act on the notification when it finishes.”
+
+**Scope**
+
+- A progress ring or percentage in the menu-bar icon while a job is active,
+  with ETA in the popover.
+- **Show in Finder**, **Retry**, and **Open** actions on completion and failure
+  notifications.
+
+**Done when:** the menu-bar icon reflects progress, not just state, and the
+notification actions work for completed and failed jobs.
+
 ---
 
 ## P2 — Candidates worth doing next
@@ -298,7 +343,6 @@ the mechanism work.
 | **Subtitle download and embedding** | M | The most common missing yt-dlp capability. Start with a language picker and “embed when the container supports it”, then sidecar files. Revisits an explicit non-goal, so confirm the product decision first. |
 | **Chapter splitting and chapter picker** | M | The bundled yt-dlp already supports `--split-chapters`. Natural after clips: choose a chapter or split a whole talk into files. Needs a naming template and collision handling. |
 | **Filename templates and per-site folders** | S–M | Tokens such as title, uploader, date, media ID, and clip range, plus an optional subfolder per host. Preview the result in Settings and keep the existing length budget. |
-| **Menu-bar progress and notification actions** | S | Replace the state-only icon with a small progress ring or percentage and show ETA in the popover. Add **Show in Finder**, **Retry**, and **Open** actions to completion/failure notifications. |
 | **History actions** | S | Extend each history row with re-download, reveal in Finder, copy source link, and remove. History already searches and opens files; this makes it a usable record rather than a read-only list. |
 
 ## P3 — Explore later

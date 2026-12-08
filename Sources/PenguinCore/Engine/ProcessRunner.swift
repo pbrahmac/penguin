@@ -285,9 +285,11 @@ public actor ProcessRunner {
             }
             if count == 0 { break }
             buffer.append(contentsOf: chunk[0..<count])
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                let lineData = buffer[buffer.startIndex..<newline]
-                buffer.removeSubrange(buffer.startIndex...newline)
+            // ffmpeg writes its status updates separated by carriage returns,
+            // so treat both CR and LF as line terminators.
+            while let terminator = buffer.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
+                let lineData = buffer[buffer.startIndex..<terminator]
+                buffer.removeSubrange(buffer.startIndex...terminator)
                 if discarding {
                     discarding = false
                     continue

@@ -55,6 +55,56 @@ public enum MachineRecord: Sendable, Equatable {
     case outputPath(String)
 }
 
+/// One status update from the ffmpeg process that yt-dlp uses for ranged
+/// (clipped) downloads. ffmpeg writes `frame=… time=… speed=… elapsed=…` to
+/// stderr, separated by carriage returns; no yt-dlp progress record exists for
+/// this phase, so this is the only incremental signal.
+public struct FFmpegProgress: Sendable, Equatable {
+    /// Output media time in seconds, from zero to the clip length.
+    public var mediaSeconds: Double
+    /// Encoding speed relative to real time, e.g. `1.04` for `speed=1.04x`.
+    public var speed: Double?
+    public var elapsedSeconds: Double?
+
+    public init(mediaSeconds: Double, speed: Double? = nil, elapsedSeconds: Double? = nil) {
+        self.mediaSeconds = mediaSeconds
+        self.speed = speed
+        self.elapsedSeconds = elapsedSeconds
+    }
+}
+
+public enum FFmpegProgressParser {
+    /// Parses only ffmpeg status lines. Metadata blocks (`creation_time`, …)
+    /// and `time=N/A` are rejected.
+    public static func parse(_ line: String) -> FFmpegProgress? {
+        guard line.contains("frame=") || line.contains("size=") else { return nil }
+        var media: Double?
+        var speed: Double?
+        var elapsed: Double?
+        for token in line.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+            if token.hasPrefix("time=") {
+                media = seconds(String(token.dropFirst(5)))
+            } else if token.hasPrefix("speed=") {
+                let raw = token.dropFirst(6)
+                if raw.hasSuffix("x") { speed = Double(raw.dropLast()) }
+            } else if token.hasPrefix("elapsed=") {
+                elapsed = seconds(String(token.dropFirst(8)))
+            }
+        }
+        guard let media else { return nil }
+        return FFmpegProgress(mediaSeconds: media, speed: speed, elapsedSeconds: elapsed)
+    }
+
+    private static func seconds(_ raw: String) -> Double? {
+        let parts = raw.split(separator: ":")
+        guard parts.count == 3,
+              let hours = Double(parts[0]),
+              let minutes = Double(parts[1]),
+              let seconds = Double(parts[2]) else { return nil }
+        return hours * 3600 + minutes * 60 + seconds
+    }
+}
+
 /// Parses only lines carrying the current run's nonce and a known record tag.
 /// Everything else is untrusted text (kept for error classification, never for
 /// state changes).

@@ -983,6 +983,7 @@ public actor DownloadManager {
         let nonce = "pgn" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let parser = ProgressParser(nonce: nonce)
         let stream = DownloadStreamState()
+        let clipLength = jobs[index].clip?.duration
         lastStderrLines = []
         let invocation = ArgumentBuilder.downloadInvocation(
             job: jobs[index],
@@ -1041,7 +1042,13 @@ public actor DownloadManager {
                 onEvent: { event in
                     switch event {
                     case .stdoutLine(let line), .stderrLine(let line):
-                        if let record = parser.parse(line) {
+                        // A ranged download is cut by ffmpeg, which reports its
+                        // own media time on stderr. yt-dlp emits no incremental
+                        // download record for this phase.
+                        if let clipLength, clipLength > 0,
+                           let cut = FFmpegProgressParser.parse(line) {
+                            stream.ingestCut(cut)
+                        } else if let record = parser.parse(line) {
                             stream.ingest(record)
                         } else if !line.isEmpty {
                             stream.ingestPlain(line)
@@ -1177,13 +1184,46 @@ public actor DownloadManager {
             jobs[index].progress = ProgressSnapshot(
                 stage: .postprocessing,
                 fraction: 1.0,
-                detail: pp.postprocessor ?? pp.detail ?? "Finishing…"
+                detail: postProcessDetail(pp)
             )
+        } else if let cut = snapshot.cut, jobs[index].clip != nil,
+                  jobs[index].state == .downloading {
+            apply(cut: cut, to: &jobs[index])
         } else if let record = snapshot.progress,
                   jobs[index].state == .downloading || jobs[index].state == .processing {
             apply(progress: record, to: &jobs[index])
         }
         maybePublishProgress(jobID: jobID, job: jobs[index])
+    }
+
+    private func postProcessDetail(_ pp: PostProcessRecord) -> String {
+        switch pp.postprocessor {
+        case "MoveFiles": return "Saving to the destination folder…"
+        case "Merger": return "Merging video and audio…"
+        case "ExtractAudio": return "Converting audio…"
+        case "FFmpegMetadata": return "Adding metadata…"
+        case "EmbedThumbnail": return "Embedding artwork…"
+        default: return pp.postprocessor ?? pp.detail ?? "Finishing…"
+        }
+    }
+
+    /// Turns ffmpeg's output media time into a fraction of the requested clip,
+    /// with an ETA from its realtime speed.
+    private func apply(cut: FFmpegProgress, to job: inout Job) {
+        guard let clip = job.clip, clip.duration > 0 else { return }
+        var snapshot = job.progress ?? ProgressSnapshot(stage: .cutting)
+        snapshot.stage = .cutting
+        let fraction = min(max(cut.mediaSeconds / clip.duration, 0), 1)
+        snapshot.fraction = fraction
+        snapshot.elapsedSeconds = cut.elapsedSeconds
+        snapshot.speedBytesPerSecond = nil
+        if let speed = cut.speed, speed > 0 {
+            snapshot.etaSeconds = Int((((1 - fraction) * clip.duration) / speed).rounded())
+        } else {
+            snapshot.etaSeconds = nil
+        }
+        snapshot.detail = "Cutting \(ClipTime.format(cut.mediaSeconds, includeMilliseconds: false)) of \(clip.displayLength)"
+        job.progress = snapshot
     }
 
     /// Takes the final stream state after the process exits: the verified output
@@ -1691,6 +1731,7 @@ final class DownloadStreamState: @unchecked Sendable {
     struct Snapshot: Sendable {
         var progress: DownloadProgressRecord?
         var postProcess: PostProcessRecord?
+        var cut: FFmpegProgress?
         var outputPaths: [String]
         var warnings: [String]
         var stderr: [String]
@@ -1699,6 +1740,7 @@ final class DownloadStreamState: @unchecked Sendable {
     private let lock = NSLock()
     private var progress: DownloadProgressRecord?
     private var postProcess: PostProcessRecord?
+    private var cut: FFmpegProgress?
     private var outputPaths: [String] = []
     private var warnings: [String] = []
     private var stderr: [String] = []
@@ -1714,6 +1756,14 @@ final class DownloadStreamState: @unchecked Sendable {
         case .outputPath(let value):
             outputPaths.append(value)
         }
+    }
+
+    /// The ffmpeg status line for a ranged download. Kept apart from yt-dlp's
+    /// machine records because it comes from another process's stderr.
+    func ingestCut(_ value: FFmpegProgress) {
+        lock.lock()
+        defer { lock.unlock() }
+        cut = value
     }
 
     func ingestPlain(_ line: String) {
@@ -1737,6 +1787,7 @@ final class DownloadStreamState: @unchecked Sendable {
         return Snapshot(
             progress: progress,
             postProcess: postProcess,
+            cut: cut,
             outputPaths: outputPaths,
             warnings: warnings,
             stderr: stderr
