@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/Penguin/App/AppState.swift
 date: 2026-12-07
-branch: feature/url-scheme
+branch: main
 ---
 
 # AppState

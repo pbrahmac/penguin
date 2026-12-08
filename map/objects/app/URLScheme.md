@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/PenguinCore/Support/URLScheme.swift
 date: 2026-12-07
-branch: feature/url-scheme
+branch: main
 ---
 
 # URL scheme

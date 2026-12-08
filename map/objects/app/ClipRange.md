@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/PenguinCore/Models/ClipRange.swift
 date: 2026-12-07
-branch: feature/clip-downloads
+branch: main
 ---
 
 # Clip range

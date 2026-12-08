@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/PenguinCore/Services/DownloadManager.swift
 date: 2026-12-07
-branch: feature/clip-downloads
+branch: main
 ---
 
 # DownloadManager
