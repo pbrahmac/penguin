@@ -73,6 +73,13 @@ public enum ArgumentBuilder {
         args += ["--progress-template", "download:\(nonce)dl %(progress)j"]
         args += ["--progress-template", "postprocess:\(nonce)pp %(progress)j"]
         args += ["--print", "after_move:\(nonce)path %(filepath)s"]
+        // `--print` implies `--quiet`, which also hides ffmpeg's status output.
+        // A clipped run has no yt-dlp progress records, so ffmpeg's own
+        // `time=` updates are the only way to show real progress; turn quiet
+        // back off for it.
+        if job.clip != nil {
+            args += ["--no-quiet"]
+        }
 
         if let cookieJar {
             args += ["--cookies", cookieJar.path]

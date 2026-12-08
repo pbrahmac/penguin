@@ -617,13 +617,19 @@ private struct FakeEnvironment {
     done
 
     # A ranged download is cut by ffmpeg, which reports media time on stderr
-    # with carriage returns. Emit a short burst so tests can observe the
-    # intermediate cutting progress.
+    # with carriage returns. Like yt-dlp, hide that output when --print implies
+    # quiet unless --no-quiet is also given.
     is_clip=0
+    has_print=0
+    has_no_quiet=0
     for arg in "$@"; do
-      if [ "$arg" = "--download-sections" ]; then is_clip=1; fi
+      case "$arg" in
+        --download-sections) is_clip=1 ;;
+        --print) has_print=1 ;;
+        --no-quiet) has_no_quiet=1 ;;
+      esac
     done
-    if [ "$is_clip" = "1" ]; then
+    if [ "$is_clip" = "1" ] && { [ "$has_print" = "0" ] || [ "$has_no_quiet" = "1" ]; }; then
       i=0
       while [ "$i" -le 10 ]; do
         printf 'frame=%s fps=30 time=00:00:%02d.00 speed=1.0x elapsed=0:00:%02d.00\r' "$i" "$i" "$i"

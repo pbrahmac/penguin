@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/PenguinCore/Engine/ArgumentBuilder.swift
 date: 2026-12-07
-branch: main
+branch: fix/clip-progress-quiet
 ---
 
 # ArgumentBuilder
@@ -29,7 +29,8 @@ budget, so filenames do not grow without bound.
 - Clip-aware filename budget: `:12-16`
 - Clip arguments and keyframe forcing: `:57-62`
 - Output template: `:68`
-- Nonce-tagged progress templates: `:73-75`
+- Nonce-tagged progress templates: `:73-74`
+- `--no-quiet` for clipped runs, so ffmpeg's cut progress is not hidden by `--print`: `:75-82`
 - `SSL_CERT_FILE` for the ffmpeg downloader: `:18-35`
 - Baseline flags and verification notes: `_shared/spec.md` Appendix A
 - Flag evidence, including clip downloader behavior: `_shared/yt-dlp-flags.md`
