@@ -12,6 +12,7 @@ Penguin makes common media downloads easier to start and monitor without replaci
 - A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
 - Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
 - **Clip downloads:** for a single video or its audio, turn on **Clip** in the preview card and enter a start and end time (`90`, `1:30`, or `0:01:30`) to download only that range. The cut is frame-accurate, the range is shown in the queue and in history, and the preview clamps an end past the video’s duration.
+- **Automation:** a script, Shortcut, or another app can hand Penguin a `penguin://download` link. Penguin opens the normal preview for you to confirm; it never starts downloading on its own.
 - A serial queue with progress and cancellation.
 - Resumable downloads: partial files stay in Penguin's cache, so a retry or relaunch continues where it stopped. Only a finished, verified file is moved into your destination folder. A clipped download keeps its range across retries but restarts that range, because the bundled ffmpeg downloader cannot resume its partial output.
 - Recent-download history that removes entries whose file you deleted from disk.
@@ -56,10 +57,41 @@ A future signed build can use [Sparkle](https://sparkle-project.org/) for in-app
 ## Using Penguin
 
 1. Click the Penguin icon in the menu bar.
-2. Paste a link into the field (if a link is already on your clipboard, Penguin offers it as a one-click suggestion, which can be turned off in Settings).
+2. Paste a link into the field (if a link is already on your clipboard, Penguin offers it as a one-click suggestion, which can be turned off in Settings), or send one from a script with a [`penguin://` link](#sending-links-from-scripts-and-shortcuts).
 3. Check the preview, choose video or audio and a quality, optionally set a **Clip** range, and download.
 
-Paste and the clipboard suggestion are the only ways to add a link; there is no drag-and-drop, URL scheme, or global hotkey.
+Drag-and-drop, a global hotkey, and Share extensions are not supported.
+
+## Sending links from scripts and Shortcuts
+
+`penguin://download` lets a shell script, AppleScript, or Shortcut hand Penguin a link. The value of `url` must be a percent-encoded absolute `http` or `https` address, and one link is handled per invocation:
+
+```bash
+open "penguin://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daqz-KE-bpKQ"
+
+# Audio only, as MP3
+open "penguin://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daqz-KE-bpKQ&mode=audio&audioFormat=mp3"
+
+# Compatible MP4 capped at 720p, only 12:30–18:00
+open "penguin://download?url=https%3A%2F%2Fexample.com%2Ftalk&mode=video&preset=compatible&maxHeight=720&start=12:30&end=18:00"
+```
+
+In AppleScript: `open location "penguin://download?url=…"`. In Shortcuts, use **Open URLs**.
+
+| Parameter | Values | Default |
+|---|---|---|
+| `url` | Percent-encoded absolute `http`/`https` URL (required) | — |
+| `mode` | `video`, `audio` | Your saved mode |
+| `preset` | `compatible`, `best` | Your saved preset |
+| `maxHeight` | `360`, `480`, `720`, `1080`, `1440`, `2160` | Your saved cap |
+| `audioFormat` | `m4a`, `mp3`, `opus`, `flac`, `original` | Your saved format |
+| `start`, `end` | `ss`, `mm:ss`, or `hh:mm:ss` (optional milliseconds) | Whole item |
+
+- Penguin **enqueues the link and opens a review window with the normal preview**; it does not start downloading. Any app on your Mac can open the scheme, so confirming the preview is the consent step.
+- Unknown parameters are ignored so newer links keep working. A known parameter with an invalid value is rejected with a message instead of silently falling back to a different quality.
+- Only `http` and `https` targets are accepted. There is no destination parameter; downloads go to the folder in Settings.
+- Repeating the same link while its job is still in Penguin does not add it twice. Once that job finishes, the same link is a new download. A burst of links is rate-limited so a stuck script cannot flood the queue.
+- If Penguin is already running, the link goes to the running copy and is queued exactly once.
 
 ## Cookies and browser sessions
 

@@ -18,6 +18,9 @@ this file says *what must stay true*. Moved here from the old `HANDOFF.md`.
 - Format selection applies the height cap to every fallback branch.
 - `JobState.canTransition(to:)` is the authority on legal transitions; do not
   assign `state` directly outside `DownloadManager`.
+- A `penguin://` link is untrusted input. It may only enqueue a job and show the
+  preview; it never starts a download, and it never names a destination. The
+  preview is the consent gate.
 
 ## Check
 

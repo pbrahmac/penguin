@@ -121,6 +121,10 @@ existing preview → confirm → queue flow without a new entry point.
 
 ### 2. `penguin://` URL scheme
 
+**Status:** shipped. The grammar and examples are in
+[README.md](README.md#sending-links-from-scripts-and-shortcuts); parsing lives
+in `PenguinCore/Support/URLScheme.swift` so it is tested without AppKit.
+
 **User story:** a script, Shortcut, or another app hands Penguin a link without
 the person pasting it:
 
@@ -132,7 +136,7 @@ open "penguin://download?url=https%3A%2F%2Fexample.com%2Fwatch%3Fv%3Dabc&mode=vi
 extension, and Shortcuts. It should land after clipping so its grammar can
 include `start` and `end` from day one.
 
-**URL grammar (draft)**
+**URL grammar**
 
 ```text
 penguin://download
@@ -175,13 +179,16 @@ penguin://download
 - Keep parsing in `PenguinCore` so it is unit-testable without AppKit.
 - Document examples for `open`, `osascript`, and Shortcuts in the README once
   the scheme ships.
+- `MenuBarExtra` has no public API to open its popover, so a link opens a small
+  dedicated window that hosts the same confirmation card. A second copy of the
+  app forwards the link to the running copy over a distributed notification.
 
 **Done when**
 
-- A valid URL from Terminal opens Penguin with a populated preview.
-- Malformed, oversized, and non-http(s) URLs are rejected with a clear message.
-- Invoking the scheme while Penguin is running queues the item exactly once.
-- Parser tests cover percent-encoding, missing parameters, invalid values, and
+- [x] A valid URL from Terminal opens Penguin with a populated preview.
+- [x] Malformed, oversized, and non-http(s) URLs are rejected with a clear message.
+- [x] Invoking the scheme while Penguin is running queues the item exactly once.
+- [x] Parser tests cover percent-encoding, missing parameters, invalid values, and
   the accepted time formats shared with clipping.
 
 ### 3. Automatic in-app updates (Sparkle)

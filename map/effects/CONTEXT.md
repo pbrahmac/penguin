@@ -18,6 +18,8 @@ waterfalls; if this index and a card disagree, fix the card.
 | probe, preview, collections, live links | [ProbeService](../objects/engine/ProbeService.md), [ProbeJSON](../objects/engine/ProbeJSON.md), [Job](../objects/app/Job.md) | progress parser, partials |
 | error classification, retry decision | [ErrorClassifier](../objects/engine/ErrorClassifier.md), [ProgressParser](../objects/engine/ProgressParser.md), [DownloadManager](../objects/app/DownloadManager.md) | probe decode, format presets |
 | UI, views, theme, menu bar | [AppState](../objects/app/AppState.md), [Job](../objects/app/Job.md), [PenguinApp](../objects/app/PenguinApp.md), [NotificationService](../objects/app/NotificationService.md) | engine internals |
+| `penguin://` links, URL scheme, link review | [URLScheme](../objects/app/URLScheme.md), [AppDelegate](../objects/app/AppDelegate.md), [AppState](../objects/app/AppState.md), [Job](../objects/app/Job.md) | download engine, probe JSON decode, history persistence |
+| entry points, clipboard, single instance | [AppDelegate](../objects/app/AppDelegate.md), [AppState](../objects/app/AppState.md), [URLScheme](../objects/app/URLScheme.md) | format selection, partials |
 
 ## Outside the tree
 

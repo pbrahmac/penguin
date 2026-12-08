@@ -26,7 +26,7 @@ struct PopoverView: View {
                     }
 
                     if let pending = state.pendingJob {
-                        pendingCard(pending)
+                        PendingCard(job: pending)
                     }
 
                     if let active = activeDisplayJob {
@@ -132,24 +132,6 @@ struct PopoverView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(PenguinTheme.accent.opacity(0.10))
         )
-    }
-
-    // MARK: - Pending cards
-
-    @ViewBuilder
-    private func pendingCard(_ job: Job) -> some View {
-        switch job.pendingConfirmation {
-        case .preview:
-            PreviewCard(job: job).id(job.id)
-        case .collection:
-            CollectionConfirmCard(job: job).id(job.id)
-        case .duplicate:
-            DuplicateConfirmCard(job: job).id(job.id)
-        case .lowDiskSpace:
-            DiskSpaceConfirmCard(job: job).id(job.id)
-        case .playlistContainer, .none:
-            EmptyView()
-        }
     }
 
     // MARK: - Active

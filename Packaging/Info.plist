@@ -52,6 +52,19 @@
 	<false/>
 	<key>PenguinGitHubRepository</key>
 	<string>pbrahmac/penguin</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.penguin.Penguin.download</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>penguin</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

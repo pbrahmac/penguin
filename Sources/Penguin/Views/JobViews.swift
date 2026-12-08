@@ -1,6 +1,29 @@
 import SwiftUI
 import PenguinCore
 
+// MARK: - Pending
+
+/// The confirmation step waiting on a job. Shared by the popover and by the
+/// window a `penguin://` link opens so both show exactly the same card.
+struct PendingCard: View {
+    let job: Job
+
+    var body: some View {
+        switch job.pendingConfirmation {
+        case .preview:
+            PreviewCard(job: job).id(job.id)
+        case .collection:
+            CollectionConfirmCard(job: job).id(job.id)
+        case .duplicate:
+            DuplicateConfirmCard(job: job).id(job.id)
+        case .lowDiskSpace:
+            DiskSpaceConfirmCard(job: job).id(job.id)
+        case .playlistContainer, .none:
+            EmptyView()
+        }
+    }
+}
+
 // MARK: - Preview
 
 struct PreviewCard: View {

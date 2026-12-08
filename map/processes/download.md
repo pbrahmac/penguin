@@ -10,14 +10,14 @@ produces:
   - ../objects/app/Job.md
   - ../objects/platform/PartialRecovery.md
 date: 2026-12-07
-branch: feature/clip-downloads
+branch: feature/url-scheme
 ---
 
 # download
 
-A pasted URL becomes a verified file in the destination folder, with a history
-entry — never a half-written file. When a clip is chosen, the delivered file is
-only that span.
+A pasted URL, clipboard suggestion, or `penguin://` link becomes a verified
+file in the destination folder, with a history entry — never a half-written
+file. When a clip is chosen, the delivered file is only that span.
 
 ## Input → Movement → Output
 
@@ -39,7 +39,7 @@ silently downloading the whole item.
 
 ## Steps
 
-1. Paste or clipboard suggestion calls `submitURL` — `Sources/Penguin/App/AppState.swift:178`
+1. Paste, clipboard suggestion, or a `penguin://` link calls `submitURL` or `handleURLScheme` — `Sources/Penguin/App/AppState.swift:199`, `:258`
 2. Probe before enqueue — `Sources/PenguinCore/Services/DownloadManager.swift:757`
 3. Collections require confirmation and a finite limit — `:855`
 4. Preview confirmation clamps an optional clip — `:384-397`; a later probe re-validates it — `:862-879`
