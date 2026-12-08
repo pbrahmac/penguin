@@ -79,6 +79,10 @@ DOWNLOAD_URL_PREFIX="https://github.com/pbrahmac/penguin/releases/download/v0.2.
   which always resolves to the newest release's `appcast.xml` asset.
 - Keep older zips in `dist/sparkle/` if you want `generate_appcast` to emit
   delta updates. Delete them and the appcast only carries a full update.
+  Upload every generated `.delta` file beside the zip: the appcast names it.
+  Older full-archive entries in the appcast point at the newest release URL and
+  are never selected by a client (Sparkle always prefers the newest item), so
+  they do not need their old zips re-uploaded.
 - The archive and `appcast.xml` must be uploaded to the **same** GitHub release
   as the DMG, or the `latest/download/appcast.xml` URL will point at a feed
   whose enclosure 404s.
