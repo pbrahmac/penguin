@@ -13,6 +13,8 @@ project/operations decisions made during implementation (formerly in
 | 4 | Testing | Real, small, public/Creative-Commons downloads are allowed (opt-in canary). |
 | 5 | Git | Commit per phase, split into feature commits when a phase is large. |
 | 6 | Repository visibility | Public, so unsigned builds can check GitHub releases anonymously. Making it private again breaks Check Now unless a Sparkle appcast is configured. |
+| 7 | `penguin://` review surface | `MenuBarExtra` has no public API to open its popover, so a link opens a dedicated window hosting the same confirmation card. The link only enqueues; the preview stays the consent gate. |
+| 8 | Links and single instance | LaunchServices delivers a link to the running copy. If a second copy starts anyway, its app delegate forwards the link with a distributed notification, then quits without opening the queue. |
 
 ## Check
 

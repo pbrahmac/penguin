@@ -1,6 +1,6 @@
 # Penguin Roadmap
 
-> **Status:** living document · last updated 2026-12-06
+> **Status:** living document · last updated 2026-12-07
 > **Shipped work:** [PROGRESS.md](PROGRESS.md) · **Current behavior:** [README.md](README.md) · **Original build plan:** [_shared/spec.md](_shared/spec.md)
 >
 > This is a prioritized backlog, not a schedule or a promise. Items move up or
@@ -28,7 +28,7 @@ of design and implementation.
 
 | # | Item | Tier | Effort | Notes |
 |---|------|------|--------|-------|
-| 1 | **Clip downloads by timestamp** | P1 — next | M–L | Requested; highest day-to-day value |
+| 1 | ~~**Clip downloads by timestamp**~~ | Shipped | M–L | See [PROGRESS.md](PROGRESS.md) Phase 8; its range grammar feeds the URL scheme |
 | 2 | **`penguin://` URL scheme** | P1 — next | S–M | Requested; ship after clip grammar so it is complete |
 | 3 | **Automatic in-app updates (Sparkle)** | P1 — next | M | Release infrastructure; Sparkle is already linked |
 | 4 | Drag-and-drop and drop-on-icon | P2 | S | Natural macOS input path |
@@ -46,18 +46,20 @@ of design and implementation.
 | 16 | Import/export and storage dashboard | P3 | S | Backup, migration, cache visibility |
 | 17 | Scheduled downloads / time windows | P3 | M | Niche; only if a real workflow needs it |
 
-**Recommended order:** clip downloads first, then the URL scheme. The two are
-independent, but the scheme's parameter grammar should include the clip range
-from the start; shipping clips first avoids shipping a scheme and immediately
-revising it. Automatic updates are release infrastructure rather than a new UI
-surface, so they can proceed in parallel once an appcast and signing key exist.
-If automation is more urgent than clipping, swap the first two.
+**Recommended order:** clip downloads are shipped, so the URL scheme is next.
+Its parameter grammar includes the clip range from the start (see below).
+Automatic updates are release infrastructure rather than a new UI surface, so
+they can proceed in parallel once an appcast and signing key exist.
 
 ---
 
 ## P1 — Next
 
-### 1. Clip downloads by timestamp
+### 1. Clip downloads by timestamp — shipped
+
+**Status:** shipped. See [PROGRESS.md](PROGRESS.md) Phase 8 and
+[`_shared/yt-dlp-flags.md`](_shared/yt-dlp-flags.md) for the verified pinned-build
+behaviour. Kept here as the reference for the URL scheme's range grammar.
 
 **User story:** “Download only 12:30–18:00 of this 30-minute talk” or “give me
 the last five minutes of this piece as audio.”
@@ -106,15 +108,22 @@ existing preview → confirm → queue flow without a new entry point.
 
 **Done when**
 
-- The preview validates and displays a clip range for both modes.
-- A clipped download produces a file of roughly the requested duration and
+- [x] The preview validates and displays a clip range for both modes.
+- [x] A clipped download produces a file of roughly the requested duration and
   reports the range in history.
-- Retrying an interrupted clipped download resumes rather than restarting.
-- Full-video and clipped downloads of the same media do not falsely collide.
-- ArgumentBuilder and parser tests cover each accepted time format and each
+- [x] A retry keeps the clip range and re-fetches only the requested span.
+  Byte-level resume is not available: the pinned build sends ranged input
+  through `FFmpegFD`, which always overwrites its `.part` output. See
+  [`_shared/yt-dlp-flags.md`](_shared/yt-dlp-flags.md).
+- [x] Full-video and clipped downloads of the same media do not falsely collide.
+- [x] ArgumentBuilder and parser tests cover each accepted time format and each
   rejection case.
 
 ### 2. `penguin://` URL scheme
+
+**Status:** shipped. The grammar and examples are in
+[README.md](README.md#sending-links-from-scripts-and-shortcuts); parsing lives
+in `PenguinCore/Support/URLScheme.swift` so it is tested without AppKit.
 
 **User story:** a script, Shortcut, or another app hands Penguin a link without
 the person pasting it:
@@ -127,7 +136,7 @@ open "penguin://download?url=https%3A%2F%2Fexample.com%2Fwatch%3Fv%3Dabc&mode=vi
 extension, and Shortcuts. It should land after clipping so its grammar can
 include `start` and `end` from day one.
 
-**URL grammar (draft)**
+**URL grammar**
 
 ```text
 penguin://download
@@ -170,13 +179,16 @@ penguin://download
 - Keep parsing in `PenguinCore` so it is unit-testable without AppKit.
 - Document examples for `open`, `osascript`, and Shortcuts in the README once
   the scheme ships.
+- `MenuBarExtra` has no public API to open its popover, so a link opens a small
+  dedicated window that hosts the same confirmation card. A second copy of the
+  app forwards the link to the running copy over a distributed notification.
 
 **Done when**
 
-- A valid URL from Terminal opens Penguin with a populated preview.
-- Malformed, oversized, and non-http(s) URLs are rejected with a clear message.
-- Invoking the scheme while Penguin is running queues the item exactly once.
-- Parser tests cover percent-encoding, missing parameters, invalid values, and
+- [x] A valid URL from Terminal opens Penguin with a populated preview.
+- [x] Malformed, oversized, and non-http(s) URLs are rejected with a clear message.
+- [x] Invoking the scheme while Penguin is running queues the item exactly once.
+- [x] Parser tests cover percent-encoding, missing parameters, invalid values, and
   the accepted time formats shared with clipping.
 
 ### 3. Automatic in-app updates (Sparkle)

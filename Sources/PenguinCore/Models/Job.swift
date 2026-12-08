@@ -79,6 +79,9 @@ public enum JobState: String, Codable, Sendable, CaseIterable {
 public enum ProgressStage: String, Codable, Sendable {
     case probing
     case downloading
+    /// A clipped download. Ranged sources are cut by the ffmpeg downloader,
+    /// which reports a finished record rather than incremental progress.
+    case cutting
     case postprocessing
     case finished
 }
@@ -114,7 +117,7 @@ public struct ProgressSnapshot: Codable, Sendable, Equatable {
     }
 
     public var isIndeterminate: Bool {
-        fraction == nil || stage == .probing
+        fraction == nil || stage == .probing || stage == .cutting
     }
 
     /// A conservative display fraction that never claims completion before the
@@ -170,6 +173,9 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
     public var preset: VideoPreset
     public var maxHeight: Int?
     public var audioFormat: AudioFormat
+    /// A fixed timestamp range for a single video or its audio. Nil means the
+    /// whole item. The range never changes once the download starts.
+    public var clip: ClipRange?
     public var state: JobState
     public var createdAt: Date
     public var updatedAt: Date
@@ -216,6 +222,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         preset: VideoPreset = .compatible,
         maxHeight: Int? = 1080,
         audioFormat: AudioFormat = .m4a,
+        clip: ClipRange? = nil,
         state: JobState = .queued,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
@@ -254,6 +261,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         self.preset = preset
         self.maxHeight = maxHeight
         self.audioFormat = audioFormat
+        self.clip = clip
         self.state = state
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -294,7 +302,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
     public var isCollectionItem: Bool { kind == .collectionItem }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentID, urlString, kind, mode, preset, maxHeight, audioFormat, state
+        case id, parentID, urlString, kind, mode, preset, maxHeight, audioFormat, clip, state
         case createdAt, updatedAt, startedAt, finishedAt, title, uploader, duration
         case thumbnailURLString, mediaID, extractor, webpageURLString, estimatedBytes
         case progress, outputPath, outputContainer, videoCodec, audioCodec, outputFileBytes
@@ -312,6 +320,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         preset = try container.decodeIfPresent(VideoPreset.self, forKey: .preset) ?? .compatible
         maxHeight = try container.decodeIfPresent(Int.self, forKey: .maxHeight)
         audioFormat = try container.decodeIfPresent(AudioFormat.self, forKey: .audioFormat) ?? .m4a
+        clip = try container.decodeIfPresent(ClipRange.self, forKey: .clip)
         state = try container.decodeIfPresent(JobState.self, forKey: .state) ?? .queued
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()

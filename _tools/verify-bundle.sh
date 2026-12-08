@@ -44,6 +44,12 @@ for key in CFBundleIdentifier LSUIElement CFBundleShortVersionString CFBundleVer
   fi
 done
 
+if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$APP/Contents/Info.plist" 2>/dev/null)" == "penguin" ]]; then
+  note "Info.plist registers the penguin URL scheme"
+else
+  problem "Info.plist does not register the penguin URL scheme"
+fi
+
 if [[ -f "$APP/Contents/Resources/AppIcon.icns" ]]; then
   note "app icon"
 else

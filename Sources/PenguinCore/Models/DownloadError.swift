@@ -10,6 +10,7 @@ public enum DownloadErrorKind: String, Codable, Sendable, CaseIterable {
     case upcoming
     case postLive
     case noMatchingFormat
+    case invalidClip
     case extractorBroken
     case botCheck
     case httpForbidden
@@ -148,6 +149,8 @@ extension DownloadErrorKind {
             return .init(message: "This stream has ended but is still being processed. Try again a little later.", isRetryable: true, action: .retry)
         case .noMatchingFormat:
             return .init(message: "No format matches the quality you chose. Try Best available or a lower maximum height.", isRetryable: false, action: .chooseAnotherQuality)
+        case .invalidClip:
+            return .init(message: "The clip range doesn’t fit this video. Choose a start before the end and an end within the video.", isRetryable: false, action: nil)
         case .extractorBroken:
             return .init(message: "This site changed and yt-dlp needs an update. Check for a newer Penguin release.", isRetryable: false, action: .checkForUpdates)
         case .botCheck:

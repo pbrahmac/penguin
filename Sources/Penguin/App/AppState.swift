@@ -27,9 +27,27 @@ final class AppState {
     var partialDownloads = PartialDownloadSummary()
     var isFlushingPartials = false
 
+    /// Presentation state for the window a `penguin://` link opens. The link
+    /// only enqueues a job; the window repeats the ordinary preview, which
+    /// remains the consent gate.
+    private(set) var incomingLinkError: String?
+    private(set) var incomingLinkStatus: String?
+    private(set) var incomingLinkJobID: UUID?
+
     @ObservationIgnored var manager: DownloadManager?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var deferredSchemeRequests: [URLSchemeRequest] = []
+    @ObservationIgnored private var shouldShowIncomingLinkWindow = false
+    @ObservationIgnored private var recentSchemeInvocations: [Date] = []
+    @ObservationIgnored private var lastSchemeInvocation: (text: String, date: Date)?
+
+    /// A stuck script must not be able to flood the queue, whatever URLs it
+    /// sends. Ten links in ten seconds is far beyond any human pace.
+    private static let schemeBurstLimit = 10
+    private static let schemeBurstWindow: TimeInterval = 10
+    /// Repeating the same link (a script polling, say) is ignored for a moment.
+    private static let schemeRepeatWindow: TimeInterval = 2
 
     init() {
         snapshot = ManagerSnapshot(
@@ -120,6 +138,8 @@ final class AppState {
         isReady = true
         refreshPartialDownloads()
         observe(manager)
+        acceptDeferredSchemeRequests()
+        if shouldShowIncomingLinkWindow { presentIncomingLinkWindow() }
         await NotificationService.shared.refreshAuthorization()
         notificationsAuthorized = NotificationService.shared.isAuthorized
         notificationsDenied = NotificationService.shared.isDenied
@@ -142,6 +162,7 @@ final class AppState {
                 case .snapshot(let value):
                     self.snapshot = value
                     UpdateController.shared.activeWorkChanged(value.activeJob != nil)
+                    self.reconcileIncomingLink()
                 case .progress(let jobID, let progress):
                     if let index = self.snapshot.jobs.firstIndex(where: { $0.id == jobID }) {
                         self.snapshot.jobs[index].progress = progress
@@ -228,6 +249,154 @@ final class AppState {
         clipboardSuggestion = raw
     }
 
+    // MARK: - URL scheme
+
+    /// Entry point for `penguin://download` links, called from the app delegate.
+    /// Any local app can open this scheme, so nothing here starts a download:
+    /// the link only enqueues a job and shows the ordinary preview, which stays
+    /// the consent gate.
+    func handleURLScheme(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = Date()
+
+        recentSchemeInvocations.removeAll { now.timeIntervalSince($0) > Self.schemeBurstWindow }
+        if recentSchemeInvocations.count >= Self.schemeBurstLimit {
+            showIncomingLinkMessage(
+                "Too many penguin:// links arrived at once. Wait a moment, then try again.",
+                isError: true
+            )
+            return
+        }
+        if text == lastSchemeInvocation?.text,
+           let last = lastSchemeInvocation?.date,
+           now.timeIntervalSince(last) < Self.schemeRepeatWindow {
+            return
+        }
+        recentSchemeInvocations.append(now)
+        lastSchemeInvocation = (text, now)
+
+        incomingLinkError = nil
+        incomingLinkStatus = nil
+        incomingLinkJobID = nil
+
+        switch URLSchemeRequest.parse(text) {
+        case .failure(let failure):
+            showIncomingLinkMessage(failure.message, isError: true)
+        case .success(let request):
+            acceptSchemeRequest(request)
+        }
+    }
+
+    /// Drops the link-window state when that window closes, so a later snapshot
+    /// cannot reopen a window the person already dismissed.
+    func clearIncomingLink() {
+        shouldShowIncomingLinkWindow = false
+        incomingLinkJobID = nil
+        incomingLinkError = nil
+        incomingLinkStatus = nil
+    }
+
+    private func acceptDeferredSchemeRequests() {
+        guard isReady, !deferredSchemeRequests.isEmpty else { return }
+        let requests = deferredSchemeRequests
+        deferredSchemeRequests.removeAll()
+        for request in requests {
+            acceptSchemeRequest(request)
+        }
+    }
+
+    private func acceptSchemeRequest(_ request: URLSchemeRequest) {
+        guard isReady, let manager else {
+            deferredSchemeRequests.append(request)
+            return
+        }
+
+        if let existing = matchingJob(for: request) {
+            incomingLinkJobID = existing.id
+            incomingLinkError = nil
+            incomingLinkStatus = existing.state == .awaitingConfirmation
+                ? nil
+                : "That link is already in Penguin."
+            presentIncomingLinkWindow()
+            return
+        }
+
+        incomingLinkJobID = nil
+        incomingLinkError = nil
+        incomingLinkStatus = nil
+        presentIncomingLinkWindow()
+
+        Task {
+            do {
+                let jobID = try await manager.enqueue(
+                    url: request.urlString,
+                    mode: request.mode,
+                    preset: request.preset,
+                    maxHeight: request.maxHeight,
+                    audioFormat: request.audioFormat,
+                    clip: request.clip
+                )
+                incomingLinkJobID = jobID
+                snapshot = await manager.snapshot()
+                reconcileIncomingLink()
+            } catch let error as ManagerError {
+                incomingLinkJobID = nil
+                incomingLinkError = error.message
+                presentIncomingLinkWindow()
+            } catch {
+                incomingLinkJobID = nil
+                incomingLinkError = error.localizedDescription
+                presentIncomingLinkWindow()
+            }
+        }
+    }
+
+    /// A link is only queued once while its job is still alive. A link whose
+    /// job already finished is a new request, and the manager's own duplicate
+    /// check still applies after probing.
+    private func matchingJob(for request: URLSchemeRequest) -> Job? {
+        jobs.first { request.matches(job: $0, settings: settings) }
+    }
+
+    /// The link window opens as soon as a link arrives and then follows that one
+    /// job: it shows the preview once probing finishes, or the failure if the
+    /// link cannot be prepared. A status message ("already in Penguin") speaks
+    /// for itself and is not replaced by later snapshots.
+    private func reconcileIncomingLink() {
+        guard incomingLinkStatus == nil,
+              let jobID = incomingLinkJobID,
+              let job = snapshot.jobs.first(where: { $0.id == jobID }) else { return }
+
+        if job.state == .awaitingConfirmation {
+            incomingLinkError = nil
+            incomingLinkStatus = nil
+            presentIncomingLinkWindow()
+            return
+        }
+        guard job.state.isTerminal else { return }
+
+        incomingLinkJobID = nil
+        incomingLinkStatus = nil
+        incomingLinkError = job.error?.message ?? "That link didn’t reach the preview."
+        presentIncomingLinkWindow()
+    }
+
+    private func showIncomingLinkMessage(_ message: String, isError: Bool) {
+        incomingLinkJobID = nil
+        incomingLinkError = isError ? message : nil
+        incomingLinkStatus = isError ? nil : message
+        presentIncomingLinkWindow()
+    }
+
+    private func presentIncomingLinkWindow() {
+        guard isReady else {
+            shouldShowIncomingLinkWindow = true
+            return
+        }
+        shouldShowIncomingLinkWindow = false
+        URLSchemeWindowController.shared.show(state: self)
+    }
+
     // MARK: - Job actions
 
     func confirmPending(collectionLimit: Int? = nil) {
@@ -235,9 +404,9 @@ final class AppState {
         Task { await manager?.confirm(jobID: job.id, collectionLimit: collectionLimit) }
     }
 
-    func confirmPreview() {
+    func confirmPreview(clip: ClipRange? = nil) {
         guard let job = pendingJob else { return }
-        Task { await manager?.confirm(jobID: job.id) }
+        Task { await manager?.confirmPreview(jobID: job.id, clip: clip) }
     }
 
     func updatePending(

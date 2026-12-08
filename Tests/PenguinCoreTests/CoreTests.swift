@@ -125,6 +125,294 @@ struct ArgumentTests {
     }
 }
 
+@Suite("URL scheme")
+struct URLSchemeTests {
+    private let encodedTarget = "https%3A%2F%2Fexample.com%2Fwatch%3Fv%3Dabc"
+
+    @Test func parsesMinimalDownloadLink() throws {
+        let request = try URLSchemeRequest.parse("penguin://download?url=\(encodedTarget)").get()
+        #expect(request.urlString == "https://example.com/watch?v=abc")
+        #expect(request.mode == nil)
+        #expect(request.preset == nil)
+        #expect(request.maxHeight == nil)
+        #expect(request.audioFormat == nil)
+        #expect(request.clip == nil)
+    }
+
+    @Test func parsesAllKnownOptions() throws {
+        let raw = "penguin://download?url=\(encodedTarget)&mode=audio&preset=best&maxHeight=720&audioFormat=flac&start=1:30&end=0:02:00"
+        let request = try URLSchemeRequest.parse(raw).get()
+        #expect(request.mode == .audio)
+        #expect(request.preset == .best)
+        #expect(request.maxHeight == 720)
+        #expect(request.audioFormat == .flac)
+        #expect(request.clip == ClipRange(start: 90, end: 120))
+    }
+
+    @Test func acceptsClipFormatsSharedWithThePreview() throws {
+        for (start, end) in [("90", "0:02:00"), ("1:30", "2:00"), ("0:01:30", "0:02:00")] {
+            let raw = "penguin://download?url=\(encodedTarget)&start=\(start)&end=\(end)"
+            let request = try URLSchemeRequest.parse(raw).get()
+            #expect(request.clip == ClipRange(start: 90, end: 120), "failed \(start)-\(end)")
+        }
+    }
+
+    @Test func unknownParametersAreIgnored() throws {
+        let raw = "penguin://download?url=\(encodedTarget)&future=1&future=2&dest=%2Ftmp%2Felsewhere"
+        let request = try URLSchemeRequest.parse(raw).get()
+        #expect(request.urlString == "https://example.com/watch?v=abc")
+    }
+
+    @Test func parameterNamesAndEnumValuesAreCaseInsensitive() throws {
+        let raw = "penguin://DOWNLOAD?URL=\(encodedTarget)&MODE=AUDIO&PRESET=BEST&AUDIOFORMAT=M4A"
+        let request = try URLSchemeRequest.parse(raw).get()
+        #expect(request.mode == .audio)
+        #expect(request.preset == .best)
+        #expect(request.audioFormat == .m4a)
+    }
+
+    @Test func rejectsMissingURLAndWrongAction() {
+        expectFailure("penguin://download", .missingURL)
+        expectFailure("penguin://download?mode=audio", .missingURL)
+        expectFailure("penguin://upload?url=\(encodedTarget)", .unsupportedAction("upload"))
+        expectFailure("penguin:///upload?url=\(encodedTarget)", .unsupportedAction("upload"))
+    }
+
+    @Test func rejectsMalformedOversizedAndNonWebTargets() {
+        expectFailure("", .malformed)
+        expectFailure("not a url", .malformed)
+        expectFailure("https://example.com/watch?v=abc", .malformed)
+        expectFailure("penguin://download?url=not-a-url", .unsupportedTarget(.unsupportedScheme(nil)))
+
+        let oversized = "penguin://download?x=" + String(repeating: "a", count: URLSchemeRequest.maximumLength)
+        expectFailure(oversized, .tooLong)
+
+        expectFailure("penguin://download?url=file%3A%2F%2F%2Fetc%2Fpasswd", .unsupportedTarget(.unsupportedScheme("file")))
+        expectFailure("penguin://download?url=javascript%3Aalert(1)", .unsupportedTarget(.unsupportedScheme("javascript")))
+        expectFailure("penguin://download?url=ftp%3A%2F%2Fexample.com%2Fx", .unsupportedTarget(.unsupportedScheme("ftp")))
+    }
+
+    @Test func rejectsInvalidKnownValues() {
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&mode=360",
+            .invalidValue(parameter: "mode", value: "360", allowed: MediaMode.allCases.map(\.rawValue))
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&preset=fast",
+            .invalidValue(parameter: "preset", value: "fast", allowed: VideoPreset.allCases.map(\.rawValue))
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&maxHeight=999",
+            .invalidValue(
+                parameter: "maxHeight", value: "999",
+                allowed: URLSchemeRequest.allowedMaxHeights.map(String.init)
+            )
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&audioFormat=wav",
+            .invalidValue(parameter: "audioFormat", value: "wav", allowed: AudioFormat.allCases.map(\.rawValue))
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&mode=video&mode=audio",
+            .duplicateParameter("mode")
+        )
+    }
+
+    @Test func rejectsIncompleteOrInvalidClips() {
+        expectFailure("penguin://download?url=\(encodedTarget)&start=1:30", .incompleteClip)
+        expectFailure("penguin://download?url=\(encodedTarget)&end=2:00", .incompleteClip)
+        expectFailure("penguin://download?url=\(encodedTarget)&start=abc&end=2:00", .invalidStart)
+        expectFailure("penguin://download?url=\(encodedTarget)&start=1:30&end=abc", .invalidEnd)
+        expectFailure("penguin://download?url=\(encodedTarget)&start=2:00&end=1:30", .endBeforeStart)
+        expectFailure("penguin://download?url=\(encodedTarget)&start=1:30&end=1:30", .endBeforeStart)
+    }
+
+    @Test func fingerprintResolvesSettingsAndSeparatesClips() {
+        let settings = Settings()
+        let full = URLSchemeRequest(urlString: "https://example.com/watch?v=abc")
+        let clip = URLSchemeRequest(
+            urlString: "https://example.com/watch?v=abc",
+            clip: ClipRange(start: 10, end: 20)
+        )
+        #expect(full.fingerprint(settings: settings) != clip.fingerprint(settings: settings))
+
+        let audio = URLSchemeRequest(urlString: "https://example.com/watch?v=abc", mode: .audio)
+        #expect(audio.fingerprint(settings: settings).contains("|none|"))
+        #expect(full.fingerprint(settings: settings).contains("|1080|"))
+    }
+
+    @Test func decodesPercentEncodedTargetWithItsOwnQuery() throws {
+        let target = "https%3A%2F%2Fexample.com%2Fwatch%3Fv%3Da%26list%3Db%26index%3D2"
+        let request = try URLSchemeRequest.parse("penguin://download?url=\(target)&mode=video").get()
+        #expect(request.urlString == "https://example.com/watch?v=a&list=b&index=2")
+        #expect(request.mode == .video)
+    }
+
+    @Test func matchesOnlyALiveJobWithTheSameOptions() throws {
+        let settings = Settings()
+        let request = try URLSchemeRequest.parse("penguin://download?url=\(encodedTarget)").get()
+        let job = Job(urlString: "https://example.com/watch?v=abc")
+        #expect(request.matches(job: job, settings: settings))
+
+        var finished = job
+        finished.state = .completed
+        #expect(!request.matches(job: finished, settings: settings))
+
+        var child = job
+        child.parentID = UUID()
+        #expect(!request.matches(job: child, settings: settings))
+
+        var otherHeight = job
+        otherHeight.maxHeight = 720
+        #expect(!request.matches(job: otherHeight, settings: settings))
+
+        let clip = try URLSchemeRequest.parse(
+            "penguin://download?url=\(encodedTarget)&start=10&end=20"
+        ).get()
+        #expect(!clip.matches(job: job, settings: settings))
+        var clipped = job
+        clipped.clip = ClipRange(start: 10, end: 20)
+        #expect(clip.matches(job: clipped, settings: settings))
+    }
+
+    private func expectFailure(
+        _ raw: String,
+        _ expected: URLSchemeFailure,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        switch URLSchemeRequest.parse(raw) {
+        case .success:
+            Issue.record("Expected rejection for \(raw)", sourceLocation: sourceLocation)
+        case .failure(let failure):
+            #expect(failure == expected, "for \(raw)", sourceLocation: sourceLocation)
+        }
+    }
+}
+
+@Suite("Clip ranges")
+struct ClipRangeTests {
+    @Test func parsesAcceptedTimeFormats() {
+        #expect(ClipTime.parse("90") == 90)
+        #expect(ClipTime.parse("1:30") == 90)
+        #expect(ClipTime.parse("01:30") == 90)
+        #expect(ClipTime.parse("0:01:30") == 90)
+        #expect(ClipTime.parse("1:02:03") == 3723)
+        #expect(ClipTime.parse("1:02:03.500") == 3723.5)
+        #expect(ClipTime.parse("0:00:00.250") == 0.25)
+        #expect(ClipTime.parse("  1:30  ") == 90)
+    }
+
+    @Test func rejectsMalformedOrOutOfRangeTimes() {
+        for raw in ["", "   ", "abc", "-5", "1:-2", "1:60", "1:2:60", "1:2:3:4", "1..2", "::", "1:2a", "99999999999999999999"] {
+            #expect(ClipTime.parse(raw) == nil, "accepted \(raw)")
+        }
+    }
+
+    @Test func formatsCanonicalDisplayAndFileTokens() {
+        #expect(ClipTime.format(90) == "1:30")
+        #expect(ClipTime.format(3723.5) == "1:02:03.500")
+        #expect(ClipTime.format(3723.5, includeMilliseconds: false) == "1:02:03")
+        #expect(ClipTime.ytDlpStamp(3723.5) == "1:02:03.500")
+        #expect(ClipTime.fileToken(90) == "1m30s")
+        #expect(ClipTime.fileToken(3723.5) == "1h02m03.500s")
+    }
+
+    @Test func validatesAndClampsAgainstDuration() throws {
+        let range = ClipRange(start: 10, end: 20)
+        #expect(try ClipRange.resolve(startText: "0:10", endText: "0:20", duration: 125).get() == range)
+        let clamped = try ClipRange.resolve(startText: "0:10", endText: "0:20", duration: 15).get()
+        #expect(clamped == ClipRange(start: 10, end: 15))
+        #expect(clamped.duration == 5)
+
+        #expect(ClipRange.resolve(startText: "abc", endText: "20", duration: 125) == .failure(.invalidStart))
+        #expect(ClipRange.resolve(startText: "10", endText: "abc", duration: 125) == .failure(.invalidEnd))
+        #expect(ClipRange.resolve(startText: "20", endText: "10", duration: 125) == .failure(.endBeforeStart))
+        #expect(ClipRange.resolve(startText: "10", endText: "10", duration: 125) == .failure(.endBeforeStart))
+        #expect(ClipRange.resolve(startText: "125", endText: "130", duration: 125) == .failure(.startPastDuration))
+    }
+
+    @Test func clipSurvivesJobAndHistoryRoundTrips() throws {
+        let clip = ClipRange(start: 10.5, end: 20.25)
+        let job = Job(urlString: "https://example.com/watch?v=1", clip: clip)
+        let decodedJob = try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(job))
+        #expect(decodedJob.clip == clip)
+
+        let entry = HistoryEntry(
+            jobID: job.id, title: "Fake", host: "example.com",
+            mode: .video, clip: clip, outcome: .completed
+        )
+        let decodedEntry = try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(entry))
+        #expect(decodedEntry.clip == clip)
+
+        // History written by an older build has no clip key.
+        let legacy = #"{"jobID":"00000000-0000-0000-0000-000000000001","title":"Old","host":"example.com","mode":"video","outcome":"completed"}"#
+        let legacyEntry = try JSONDecoder().decode(HistoryEntry.self, from: Data(legacy.utf8))
+        #expect(legacyEntry.clip == nil)
+    }
+
+    @Test func estimatedSizeScalesByClipFraction() {
+        let probe = ProbeResult(
+            title: "Fake",
+            mediaID: "fake1",
+            extractor: "Generic",
+            webpageURLString: "https://example.com/watch?v=1",
+            duration: 100,
+            formats: [
+                MediaFormat(formatID: "136", ext: "mp4", height: 720, vcodec: "avc1", acodec: "none", filesize: 1_000_000)
+            ]
+        )
+        let full = probe.estimatedBytes(mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a)
+        let clipped = probe.estimatedBytes(
+            mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a,
+            clip: ClipRange(start: 20, end: 30)
+        )
+        #expect(full == 1_000_000)
+        #expect(clipped == 100_000)
+    }
+
+    @Test func clipArgumentsAndEnvironmentAreAddedOnlyForClips() {
+        // The range suffix takes its bytes from the title budget.
+        let clipTemplate = ArgumentBuilder.filenameTemplate(for: ClipRange(start: 10, end: 20))
+        #expect(clipTemplate.contains("[clip 10s-20s]"))
+        #expect(clipTemplate.hasPrefix("%(title).135B"))
+        #expect(ArgumentBuilder.filenameTemplate(for: nil) == ArgumentBuilder.filenameTemplate)
+
+        let paths = PenguinPaths.temporary(root: URL(fileURLWithPath: "/tmp/penguin-tests"))
+        let settings = Settings(destinationFolder: "/tmp/dest")
+        let tools = ResolvedTools(
+            ytDlp: URL(fileURLWithPath: "/tmp/yt-dlp"),
+            ffmpeg: URL(fileURLWithPath: "/tmp/ffmpeg"),
+            ffprobe: URL(fileURLWithPath: "/tmp/ffprobe"),
+            jsRuntime: URL(fileURLWithPath: "/tmp/deno"),
+            jsRuntimeName: "deno",
+            ytDlpVersion: "2026.11.23"
+        )
+
+        let whole = ArgumentBuilder.downloadInvocation(
+            job: Job(urlString: "https://example.com/watch?v=1"),
+            settings: settings, tools: tools, paths: paths, cookieJar: nil, nonce: "n0nce", proxy: nil
+        )
+        #expect(!whole.arguments.contains("--download-sections"))
+        #expect(!whole.arguments.contains("--force-keyframes-at-cuts"))
+        #expect(whole.environment["SSL_CERT_FILE"] == nil)
+
+        let clip = ClipRange(start: 10, end: 20)
+        let clipped = ArgumentBuilder.downloadInvocation(
+            job: Job(urlString: "https://example.com/watch?v=1", clip: clip),
+            settings: settings, tools: tools, paths: paths, cookieJar: nil, nonce: "n0nce", proxy: nil
+        )
+        let sectionIndex = try! #require(clipped.arguments.firstIndex(of: "--download-sections"))
+        #expect(clipped.arguments[sectionIndex + 1] == "*0:00:10.000-0:00:20.000")
+        #expect(clipped.arguments.contains("--force-keyframes-at-cuts"))
+        #expect(clipped.arguments.contains { $0.contains("[clip 10s-20s]") })
+        // The bundled ffmpeg needs the macOS root store for ranged HTTPS input.
+        if FileManager.default.fileExists(atPath: "/etc/ssl/cert.pem") {
+            #expect(clipped.environment["SSL_CERT_FILE"] == "/etc/ssl/cert.pem")
+        }
+        #expect(clipped.arguments.suffix(2) == ["--", "https://example.com/watch?v=1"])
+    }
+}
+
 @Suite("Progress parsing")
 struct ProgressParserTests {
     let nonce = "abc123"

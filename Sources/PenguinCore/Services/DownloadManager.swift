@@ -292,9 +292,13 @@ public actor DownloadManager {
         preset: VideoPreset? = nil,
         maxHeight: Int? = nil,
         audioFormat: AudioFormat? = nil,
+        clip: ClipRange? = nil,
         forceCollection: Bool = false,
         collectionLimit: Int? = nil
     ) async throws -> UUID {
+        if forceCollection, clip != nil {
+            throw ManagerError.notAllowed("Clips are available for single videos, not playlists or channels.")
+        }
         let normalized: String
         switch URLValidation.normalize(rawURL) {
         case .success(let value):
@@ -309,7 +313,8 @@ public actor DownloadManager {
             mode: mode ?? settings.mediaMode,
             preset: preset ?? settings.videoPreset,
             maxHeight: maxHeight ?? settings.effectiveMaxHeight,
-            audioFormat: audioFormat ?? settings.audioFormat
+            audioFormat: audioFormat ?? settings.audioFormat,
+            clip: clip
         )
         if forceCollection {
             job.collection = CollectionPlan(requestedLimit: collectionLimit ?? 10)
@@ -364,11 +369,43 @@ public actor DownloadManager {
                 mode: jobs[index].mode,
                 preset: jobs[index].preset,
                 maxHeight: jobs[index].maxHeight,
-                audioFormat: jobs[index].audioFormat
+                audioFormat: jobs[index].audioFormat,
+                clip: jobs[index].clip
             )
         }
         await persistQueue()
         await publish()
+    }
+
+    /// Confirms a preview together with the range chosen in its clip editor.
+    /// Passing nil downloads the whole item. The manager re-validates and
+    /// clamps the end against the probed duration, so a stale preview cannot
+    /// send an impossible range to yt-dlp.
+    public func confirmPreview(jobID: UUID, clip: ClipRange?) async {
+        guard let index = jobIndex(jobID), jobs[index].state == .awaitingConfirmation,
+              jobs[index].pendingConfirmation == .preview else { return }
+
+        if let clip {
+            guard let clamped = clip.clamped(to: probeCache[jobID]?.duration) else {
+                fail(jobID: jobID, error: .make(.invalidClip))
+                await persistQueue()
+                await publish()
+                return
+            }
+            jobs[index].clip = clamped
+        } else {
+            jobs[index].clip = nil
+        }
+        if let probe = probeCache[jobID] {
+            jobs[index].estimatedBytes = probe.estimatedBytes(
+                mode: jobs[index].mode,
+                preset: jobs[index].preset,
+                maxHeight: jobs[index].maxHeight,
+                audioFormat: jobs[index].audioFormat,
+                clip: jobs[index].clip
+            )
+        }
+        await confirm(jobID: jobID)
     }
 
     /// Confirms a pending duplicate, disk-space warning, or collection plan.
@@ -580,6 +617,7 @@ public actor DownloadManager {
             preset: job.preset,
             maxHeight: job.maxHeight,
             audioFormat: job.audioFormat,
+            clip: job.clip,
             tempDirectoryName: job.tempDirectoryName
         )
         copy.title = job.title
@@ -791,6 +829,15 @@ public actor DownloadManager {
 
         let forcedCollection = jobs[index].collection != nil
         if probe.isCollection || (forcedCollection && !probe.entries.isEmpty) {
+            // Clipping is a single-item operation. A link that turns out to be
+            // a collection drops the range before the confirmation card.
+            jobs[index].clip = nil
+            jobs[index].estimatedBytes = probe.estimatedBytes(
+                mode: jobs[index].mode,
+                preset: jobs[index].preset,
+                maxHeight: jobs[index].maxHeight,
+                audioFormat: jobs[index].audioFormat
+            )
             guard !probe.entries.isEmpty else {
                 fail(jobID: jobID, error: .make(.probeFailure, message: "Penguin couldn’t read this collection’s items. Try again later."))
                 await persistQueue()
@@ -810,6 +857,27 @@ public actor DownloadManager {
             await persistQueue()
             await publish()
             return
+        }
+
+        // Re-validate a persisted or retried range against this probe. A range
+        // that no longer fits fails visibly instead of silently downloading
+        // the whole item. Collections have already dropped their range above.
+        if let clip = jobs[index].clip {
+            guard let clamped = clip.clamped(to: probe.duration) else {
+                jobs[index].clip = nil
+                fail(jobID: jobID, error: .make(.invalidClip))
+                await persistQueue()
+                await publish()
+                return
+            }
+            jobs[index].clip = clamped
+            jobs[index].estimatedBytes = probe.estimatedBytes(
+                mode: jobs[index].mode,
+                preset: jobs[index].preset,
+                maxHeight: jobs[index].maxHeight,
+                audioFormat: jobs[index].audioFormat,
+                clip: clamped
+            )
         }
 
         // Preview first: people see the title, thumbnail, duration, and quality
@@ -838,7 +906,8 @@ public actor DownloadManager {
             mode: jobs[index].mode,
             preset: jobs[index].preset,
             maxHeight: jobs[index].maxHeight,
-            audioFormat: jobs[index].audioFormat
+            audioFormat: jobs[index].audioFormat,
+            clip: jobs[index].clip
         )
         jobs[index].estimatedBytes = estimate
         let check = DiskSpaceChecker.check(
@@ -881,8 +950,11 @@ public actor DownloadManager {
         _ = transition(&jobs[index], to: .downloading)
         jobs[index].startedAt = jobs[index].startedAt ?? Date()
         jobs[index].error = nil
-        jobs[index].progress = ProgressSnapshot(stage: .downloading)
-        jobs[index].progress?.detail = "Starting…"
+        if jobs[index].clip != nil {
+            jobs[index].progress = ProgressSnapshot(stage: .cutting, detail: "Cutting the requested range…")
+        } else {
+            jobs[index].progress = ProgressSnapshot(stage: .downloading, detail: "Starting…")
+        }
         await persistQueue()
         await publish()
 
@@ -1130,7 +1202,7 @@ public actor DownloadManager {
 
     private func apply(progress: DownloadProgressRecord, to job: inout Job) {
         var snapshot = job.progress ?? ProgressSnapshot(stage: .downloading)
-        if snapshot.stage != .postprocessing {
+        if snapshot.stage != .postprocessing && snapshot.stage != .cutting {
             snapshot.stage = .downloading
         }
         snapshot.downloadedBytes = progress.downloadedBytes ?? snapshot.downloadedBytes
@@ -1171,7 +1243,8 @@ public actor DownloadManager {
             mode: job.mode,
             preset: job.preset,
             maxHeight: job.maxHeight,
-            audioFormat: job.audioFormat
+            audioFormat: job.audioFormat,
+            clip: job.clip
         )
         job.updatedAt = Date()
     }
@@ -1292,6 +1365,7 @@ public actor DownloadManager {
             outputPath: job.outputPath,
             mediaID: job.mediaID,
             mode: job.mode,
+            clip: job.clip,
             outcome: outcome,
             container: job.outputContainer,
             videoCodec: job.videoCodec,
@@ -1365,6 +1439,7 @@ public actor DownloadManager {
             preset: job.preset,
             maxHeight: job.maxHeight,
             audioFormat: job.audioFormat,
+            clip: job.clip,
             retryOf: job.id,
             automaticRetryCount: job.automaticRetryCount + 1,
             tempDirectoryName: job.tempDirectoryName
@@ -1548,16 +1623,19 @@ public actor DownloadManager {
             $0.mediaID == mediaID &&
             $0.outcome == .completed &&
             $0.mode == job.mode &&
+            $0.clip == job.clip &&
             !$0.outputFileIsMissing
         }) {
             return entry
         }
-        // Video and audio of the same media are separate downloads. A finished
-        // job whose file was deleted is not a duplicate either.
+        // Video and audio of the same media are separate downloads, and so are
+        // different clips. A finished job whose file was deleted is not a
+        // duplicate either.
         if let existing = jobs.first(where: {
             $0.id != job.id &&
             $0.mediaID == mediaID &&
             $0.mode == job.mode &&
+            $0.clip == job.clip &&
             ($0.state == .downloading || ($0.state == .completed && !OutputFileAvailability.isMissing($0.outputPath)))
         }) {
             return HistoryEntry(
@@ -1567,6 +1645,7 @@ public actor DownloadManager {
                 outputPath: existing.outputPath,
                 mediaID: existing.mediaID,
                 mode: existing.mode,
+                clip: existing.clip,
                 outcome: .completed
             )
         }

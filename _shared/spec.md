@@ -15,7 +15,7 @@ Penguin is a native macOS menu-bar interface for `yt-dlp`. It should make common
 
 The initial product should provide:
 
-- A compact menu-bar interface for submitting URLs (paste, with a clipboard suggestion) and monitoring work (§4.1).
+- A compact menu-bar interface for submitting URLs (paste, a clipboard suggestion, or a `penguin://` link) and monitoring work (§4.1).
 - A preview of what is about to be downloaded (title, thumbnail, duration, estimated size) before the download starts.
 - Video and audio download modes with understandable quality choices, including a default 1080p preset that produces files that play natively on a Mac.
 - Optional browser-cookie support for sites where the user is entitled to access content.
@@ -36,7 +36,7 @@ The initial product should provide:
 - Mac App Store distribution (the app is intentionally not sandboxed; §2.3).
 - Intel support.
 - Subtitles, SponsorBlock, and per-site tuning UI. Embedded metadata and thumbnails are in scope for audio only (§4.5).
-- Extra entry points: drag-and-drop, a `penguin://` URL scheme, a global hotkey, a Share extension, or dropping links on the menu-bar icon. Paste (plus a clipboard suggestion) is the only input path.
+- Extra entry points: drag-and-drop, a global hotkey, a Share extension, or dropping links on the menu-bar icon. Paste, the clipboard suggestion, and `penguin://` links are the only input paths.
 
 ## 2. Platform and design decisions
 
@@ -146,7 +146,7 @@ Define this up front; retrofitting it is expensive.
 - Corruption recovery: if a file fails to decode, move it aside as `*.corrupt-<timestamp>`, start from defaults, and surface a non-blocking notice. Never crash on a bad store.
 - Migrations: a forward-only chain keyed by `schemaVersion`. A newer-than-known version triggers a read-only "this data was created by a newer Penguin" state, not data loss.
 - Single-writer actor (§2.4) plus a single-instance guard (§7.1) prevents two processes corrupting the same files.
-- The persisted queue stores only what is needed to resume: job IDs, URLs (sanitized for logs, but stored as entered), chosen options, state, temp-directory name, and timestamps. It never stores cookie content or secrets.
+- The persisted queue stores only what is needed to resume: job IDs, URLs (sanitized for logs, but stored as entered), chosen options, an optional clip range, state, temp-directory name, and timestamps. It never stores cookie content or secrets.
 
 ## 3. Runtime dependencies and discovery
 
@@ -230,12 +230,13 @@ Penguin must make yt-dlp behave identically on every machine and in every test, 
 - Pass the URL as one process argument, **after a `--` separator**, so it can never be parsed as an option. Never interpolate it into a shell command.
 - Local file paths are out of scope for the initial release.
 
-**Entry points.** v1 has exactly two:
+**Entry points.** v1 has three:
 
 1. **Paste or type** into the URL field in the popover. The field takes focus when the popover opens, and standard paste (`⌘V`) must work.
 2. **Clipboard suggestion** — when the popover opens and the clipboard holds a valid URL, offer it as a one-click "Download this link" suggestion (never auto-start). Provide a setting to turn this off. Reading the pasteboard may trigger the macOS pasteboard-access notice; handle denial gracefully.
+3. **`penguin://download` links** — a script, Shortcut, or other app hands Penguin a link. One link per invocation. The grammar is a percent-encoded absolute `http`/`https` `url` plus optional `mode`, `preset`, `maxHeight`, `audioFormat`, `start`, and `end`; unknown parameters are ignored for forward compatibility, invalid known parameters are rejected with a visible message, and there is no destination parameter. Parsing and validation live in `PenguinCore` so they are tested without AppKit. A link never starts downloading: it enqueues a job and opens a review window with the same preview card, because any local app can open the scheme. The raw link is capped at 8 KB, repeated invocations of the same link are ignored while its job is alive, and a burst limit stops a stuck script from flooding the queue. If another copy of Penguin already owns the queue, the link is handed to that copy instead of starting a second process, and the queue processes it exactly once. The scheme is registered in `Info.plist` as `CFBundleURLTypes` with the `penguin` scheme.
 
-Everything else (drag-and-drop, URL scheme, hotkey, Share extension, menu-bar-icon drops) is out of scope and listed in the non-goals.
+Everything else (drag-and-drop, hotkey, Share extension, menu-bar-icon drops) is out of scope and listed in the non-goals.
 
 ### 4.2 Probing and preview
 
@@ -450,6 +451,7 @@ Keep process state, progress, final output URL, timestamps, retry count, and a s
 - Support removing a queued job and cancelling the active job.
 - A failed job must not prevent the next queued job from starting.
 - **Downloads are atomic (D7, revised).** Partial files stay in Penguin's own per-job temp directory (§4.7), so the destination never sees a half-finished file. Cancel, failure, and interruption keep the partials so **Retry** can resume with `--continue`; a successful download moves the verified file into the destination and removes its temp directory. Partials expire after 7 days without activity and can be cleared in Settings.
+- **Clips (single items only).** The preview can cut one video or audio item to a timestamp range. Input accepts `ss`, `mm:ss`, or `hh:mm:ss` with an optional fractional second; the start must be at least zero and before the end, and an end past the probed duration is clamped. The card shows the normalized range, its length, and a proportional size estimate. The range is fixed once the run starts; changing it means a new job. The output filename and history entry carry the range, and duplicate detection keys on media ID, mode, and exact range, so a full download and different clips do not collide. Clipped runs use `--download-sections` with `--force-keyframes-at-cuts` for frame-accurate edges and show an indeterminate stage because the ranged downloader reports only a final record. A retry keeps the range and temp directory but restarts that bounded span; ranged downloads cannot byte-resume.
 - Retries are explicit except for one automatic retry after a transient network-style failure. The automatic attempt reuses the partial files and never repeats a successful download.
 - Cancellation must terminate the yt-dlp process **and its process group** (§6.1), then clean up Penguin-owned temporary cookie files.
 - Do not start a second process while the prior process is still terminating.
@@ -460,7 +462,7 @@ Keep process state, progress, final output URL, timestamps, retry count, and a s
 
 ### 6.5 History
 
-Persist a bounded recent-download history containing only necessary metadata, such as title, source host, final path, media ID, mode, completion date, and outcome.
+Persist a bounded recent-download history containing only necessary metadata, such as title, source host, final path, media ID, mode, clip range, completion date, and outcome.
 
 - Do not persist cookies, raw command lines containing secrets, or full diagnostic output.
 - Handle deleted/moved files gracefully (show as "file not found"; disable Open in Finder).
@@ -737,7 +739,7 @@ The goal is to learn the expensive facts first, before building UI on top of the
 
 - Metadata-based playlist/channel detection with bounded probing, explicit confirmation, finite limits, parent/child jobs, and partial-failure summaries.
 - Live/upcoming handling; duplicate detection.
-- Entry points: paste and the clipboard suggestion (§4.1).
+- Entry points: paste, the clipboard suggestion, and `penguin://` links (§4.1).
 - Complete Liquid Glass design, accessibility, settings, notifications, proxy support, diagnostics, and resilience testing.
 
 **Exit criteria:** collection URLs cannot accidentally trigger unbounded downloads; primary UI states are understandable and accessible.
@@ -812,7 +814,7 @@ All product decisions are confirmed. Phase 0 may still surface new questions; ad
 | D6 | Menu-bar host | `MenuBarExtra`; `NSStatusItem` fallback only if the Phase 0 spike fails. Pasting a URL into the popover is the only requirement. |
 | D7 | Cancel semantics | Atomic downloads: partials stay in the job temp directory; cancel/failure/interruption keep them for resume, and retry continues with `--continue`. Partials expire after 7 days. |
 | D8 | Live streams | Rejected unless finished and downloadable as a normal video. |
-| D9 | Entry points | Paste and clipboard suggestion only. |
+| D9 | Entry points | Paste, the clipboard suggestion, and `penguin://download` links. A link opens a review window and never downloads on its own. |
 | D10 | Extra features | No subtitles or SponsorBlock. Audio metadata/thumbnail embedding only. |
 | D11 | Persistence format | Versioned, atomic JSON; no database. |
 

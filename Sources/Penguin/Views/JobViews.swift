@@ -1,6 +1,29 @@
 import SwiftUI
 import PenguinCore
 
+// MARK: - Pending
+
+/// The confirmation step waiting on a job. Shared by the popover and by the
+/// window a `penguin://` link opens so both show exactly the same card.
+struct PendingCard: View {
+    let job: Job
+
+    var body: some View {
+        switch job.pendingConfirmation {
+        case .preview:
+            PreviewCard(job: job).id(job.id)
+        case .collection:
+            CollectionConfirmCard(job: job).id(job.id)
+        case .duplicate:
+            DuplicateConfirmCard(job: job).id(job.id)
+        case .lowDiskSpace:
+            DiskSpaceConfirmCard(job: job).id(job.id)
+        case .playlistContainer, .none:
+            EmptyView()
+        }
+    }
+}
+
 // MARK: - Preview
 
 struct PreviewCard: View {
@@ -8,6 +31,9 @@ struct PreviewCard: View {
     let job: Job
 
     @State private var probe: ProbeResult?
+    @State private var clipEnabled = false
+    @State private var clipStart = ""
+    @State private var clipEnd = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -30,6 +56,7 @@ struct PreviewCard: View {
             }
 
             options
+            clipEditor
 
             if let probe, probe.liveState.blocksDownload {
                 Label(liveMessage(probe.liveState), systemImage: "dot.radiowaves.left.and.right")
@@ -52,7 +79,7 @@ struct PreviewCard: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
-                    state.confirmPreview()
+                    state.confirmPreview(clip: confirmedClip)
                 } label: {
                     Label(job.mode == .audio ? "Download Audio" : "Download", systemImage: "arrow.down.circle.fill")
                         .font(.system(size: 11, weight: .semibold))
@@ -60,12 +87,22 @@ struct PreviewCard: View {
                 .buttonStyle(.borderedProminent)
                 .tint(PenguinTheme.accent)
                 .controlSize(.regular)
-                .disabled(probe?.liveState.blocksDownload == true)
+                .disabled(probe?.liveState.blocksDownload == true || (clipEnabled && confirmedClip == nil))
             }
         }
         .penguinCard(padding: 12)
         .task(id: job.id) {
             probe = await state.probeResult(for: job.id)
+            if let clip = job.clip {
+                clipEnabled = true
+                if clipStart.isEmpty { clipStart = ClipTime.format(clip.start) }
+                if clipEnd.isEmpty { clipEnd = ClipTime.format(clip.end) }
+            } else if clipStart.isEmpty, clipEnd.isEmpty {
+                clipStart = "0:00"
+                if let duration = probe?.duration ?? job.duration {
+                    clipEnd = ClipTime.format(duration, includeMilliseconds: false)
+                }
+            }
         }
     }
 
@@ -74,7 +111,8 @@ struct PreviewCard: View {
             if let duration = job.duration ?? probe?.duration, let text = ByteFormat.duration(duration) {
                 Text(text)
             }
-            if let size = ByteFormat.bytes(job.estimatedBytes), job.estimatedBytes ?? 0 > 0 {
+            let estimate = clipEnabled ? clipEstimatedBytes : fullEstimatedBytes
+            if let size = ByteFormat.bytes(estimate), estimate ?? 0 > 0 {
                 Text("·")
                 Text("~\(size)")
             }
@@ -147,6 +185,113 @@ struct PreviewCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    @ViewBuilder
+    private var clipEditor: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Toggle("Clip", isOn: $clipEnabled)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10))
+
+                if clipEnabled {
+                    TextField("0:00", text: $clipStart)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10).monospacedDigit())
+                        .frame(width: 64)
+                        .onSubmit { normalizeClipFields() }
+                    Text("to")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    TextField("end", text: $clipEnd)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10).monospacedDigit())
+                        .frame(width: 64)
+                        .onSubmit { normalizeClipFields() }
+                    Spacer(minLength: 0)
+                    if let range = confirmedClip {
+                        if let bytes = clipEstimatedBytes, let size = ByteFormat.bytes(bytes) {
+                            Text("~\(size) · \(range.displayLength)")
+                                .font(.system(size: 9).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(range.displayLength)
+                                .font(.system(size: 9).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if clipEnabled {
+                if case .failure(let error) = clipResult {
+                    Text(error.message)
+                        .font(.system(size: 9))
+                        .foregroundStyle(PenguinTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let duration = probe?.duration ?? job.duration, let range = confirmedClip {
+                    Text("Cut \(range.displayRange) from a \(ClipTime.format(duration, includeMilliseconds: false)) \(job.mode == .audio ? "audio item" : "video"). The cut edges are re-encoded for frame accuracy.")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Time formats: 90, 1:30, or 0:01:30.")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onChange(of: clipEnabled) { _, enabled in
+            if enabled, clipEnd.isEmpty, let duration = probe?.duration ?? job.duration {
+                clipEnd = ClipTime.format(duration, includeMilliseconds: false)
+            }
+        }
+    }
+
+    private var clipResult: Result<ClipRange?, ClipValidationError> {
+        guard clipEnabled else { return .success(nil) }
+        return ClipRange.resolve(
+            startText: clipStart,
+            endText: clipEnd,
+            duration: probe?.duration ?? job.duration
+        ).map { Optional($0) }
+    }
+
+    private var confirmedClip: ClipRange? {
+        if case .success(let range) = clipResult { return range }
+        return nil
+    }
+
+    /// Proportional preview estimate. The actual clipped size is always
+    /// approximate because the cut edges are re-encoded.
+    private var clipEstimatedBytes: Int64? {
+        guard let range = confirmedClip,
+              let duration = probe?.duration ?? job.duration,
+              let full = fullEstimatedBytes, full > 0,
+              let fraction = range.fraction(of: duration) else { return nil }
+        return Int64((Double(full) * fraction).rounded())
+    }
+
+    /// The unscaled size of the whole item. A restored clip job already stores
+    /// a scaled estimate on the job, so ask the probe instead of scaling twice.
+    private var fullEstimatedBytes: Int64? {
+        if let probe {
+            return probe.estimatedBytes(
+                mode: job.mode,
+                preset: job.preset,
+                maxHeight: job.maxHeight,
+                audioFormat: job.audioFormat
+            )
+        }
+        return job.clip == nil ? job.estimatedBytes : nil
+    }
+
+    private func normalizeClipFields() {
+        if let start = ClipTime.parse(clipStart) { clipStart = ClipTime.format(start) }
+        if let end = ClipTime.parse(clipEnd) { clipEnd = ClipTime.format(end) }
     }
 
     private var heightChoices: [Int] {
@@ -279,7 +424,7 @@ struct DuplicateConfirmCard: View {
         VStack(alignment: .leading, spacing: 9) {
             Label("Already downloaded", systemImage: "checkmark.circle")
                 .font(.system(size: 11, weight: .semibold))
-            Text("“\(job.displayTitle)” is already in your recent downloads.")
+            Text(duplicateMessage)
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -297,6 +442,13 @@ struct DuplicateConfirmCard: View {
             }
         }
         .penguinCard(padding: 12)
+    }
+
+    private var duplicateMessage: String {
+        if let clip = job.clip {
+            return "“\(job.displayTitle)” \(clip.displayRange) is already in your recent downloads."
+        }
+        return "“\(job.displayTitle)” is already in your recent downloads."
     }
 }
 
@@ -396,19 +548,23 @@ struct ActiveDownloadCard: View {
     }
 
     private var statusLine: String {
+        let prefix = job.clip.map { "Clip \($0.displayRange) · " } ?? ""
         switch job.state {
         case .probing: return "Checking the link…"
-        case .processing: return job.progress?.detail ?? "Finishing up…"
+        case .processing: return prefix + (job.progress?.detail ?? "Finishing up…")
         case .cancelling: return "Cancelling…"
         case .downloading:
+            if job.progress?.stage == .cutting {
+                return prefix + "Cutting…"
+            }
             if let progress = job.progress {
                 let downloaded = ByteFormat.bytes(progress.downloadedBytes) ?? "…"
                 if let total = ByteFormat.bytes(progress.totalBytes) {
-                    return "\(downloaded) of \(total)"
+                    return prefix + "\(downloaded) of \(total)"
                 }
-                return downloaded
+                return prefix + downloaded
             }
-            return "Starting…"
+            return prefix + (job.clip != nil ? "Cutting…" : "Starting…")
         default: return job.state.title
         }
     }
@@ -510,7 +666,9 @@ struct QueueRow: View {
         if let plan = job.collection {
             return "Collection · \(plan.totalChildren) items"
         }
-        return job.state == .queued ? "Waiting" : job.state.title
+        var parts = [job.state == .queued ? "Waiting" : job.state.title]
+        if let clip = job.clip { parts.append("clip \(clip.displayRange)") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -558,6 +716,7 @@ struct HistoryRow: View {
 
     private var subtitle: String {
         var parts: [String] = [entry.host]
+        if let clip = entry.clip { parts.append("clip \(clip.displayRange)") }
         if let size = ByteFormat.bytes(entry.fileBytes) { parts.append(size) }
         parts.append(relativeDate)
         if !entry.fileExists { parts.append("file missing") }

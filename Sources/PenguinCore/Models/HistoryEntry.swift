@@ -16,6 +16,7 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
     public var outputPath: String?
     public var mediaID: String?
     public var mode: MediaMode
+    public var clip: ClipRange?
     public var completedAt: Date
     public var outcome: HistoryOutcome
     public var container: String?
@@ -33,6 +34,7 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
         outputPath: String? = nil,
         mediaID: String? = nil,
         mode: MediaMode,
+        clip: ClipRange? = nil,
         completedAt: Date = Date(),
         outcome: HistoryOutcome,
         container: String? = nil,
@@ -49,6 +51,7 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
         self.outputPath = outputPath
         self.mediaID = mediaID
         self.mode = mode
+        self.clip = clip
         self.completedAt = completedAt
         self.outcome = outcome
         self.container = container
@@ -74,7 +77,7 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, jobID, title, host, outputPath, mediaID, mode, completedAt, outcome
+        case id, jobID, title, host, outputPath, mediaID, mode, clip, completedAt, outcome
         case container, videoCodec, audioCodec, fileBytes, mayNotPlayInQuickTime, errorSummary
     }
 
@@ -87,6 +90,7 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable {
         outputPath = try container.decodeIfPresent(String.self, forKey: .outputPath)
         mediaID = try container.decodeIfPresent(String.self, forKey: .mediaID)
         mode = try container.decodeIfPresent(MediaMode.self, forKey: .mode) ?? .video
+        clip = try container.decodeIfPresent(ClipRange.self, forKey: .clip)
         completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt) ?? Date()
         outcome = try container.decodeIfPresent(HistoryOutcome.self, forKey: .outcome) ?? .completed
         self.container = try container.decodeIfPresent(String.self, forKey: .container)

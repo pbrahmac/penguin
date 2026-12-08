@@ -170,23 +170,39 @@ public struct ProbeResult: Codable, Sendable, Equatable {
     }
 
     /// A rough estimate for the selected options, summed across the streams
-    /// yt-dlp is likely to pick. Used for disk-space preflight only.
-    public func estimatedBytes(mode: MediaMode, preset: VideoPreset, maxHeight: Int?, audioFormat: AudioFormat) -> Int64? {
+    /// yt-dlp is likely to pick. Used for disk-space preflight only. A clip is
+    /// scaled proportionally and is always approximate because cutting can
+    /// change the encoded size.
+    public func estimatedBytes(
+        mode: MediaMode,
+        preset: VideoPreset,
+        maxHeight: Int?,
+        audioFormat: AudioFormat,
+        clip: ClipRange? = nil
+    ) -> Int64? {
+        let fullEstimate: Int64?
         if mode == .audio {
             let audio = formats.filter { $0.hasAudio && !$0.hasVideo }
             let fallback = formats.filter { $0.hasAudio }
-            return (audio.isEmpty ? fallback : audio).compactMap(\.sizeEstimate).max()
+            fullEstimate = (audio.isEmpty ? fallback : audio).compactMap(\.sizeEstimate).max()
+        } else {
+            let videos = formats.filter { $0.hasVideo && $0.height != nil }
+            let candidates = videos.filter { maxHeight == nil || ($0.height ?? 0) <= (maxHeight ?? Int.max) }
+            let pool = candidates.isEmpty ? videos : candidates
+            if let best = pool.max(by: { ($0.height ?? 0) < ($1.height ?? 0) }) {
+                var total = best.sizeEstimate ?? 0
+                if !best.hasAudio, let audio = formats.filter({ $0.hasAudio && !$0.hasVideo }).compactMap(\.sizeEstimate).min() {
+                    total += audio
+                }
+                fullEstimate = total > 0 ? total : nil
+            } else {
+                fullEstimate = formats.compactMap(\.sizeEstimate).max()
+            }
         }
-        let videos = formats.filter { $0.hasVideo && $0.height != nil }
-        let candidates = videos.filter { maxHeight == nil || ($0.height ?? 0) <= (maxHeight ?? Int.max) }
-        let pool = candidates.isEmpty ? videos : candidates
-        guard let best = pool.max(by: { ($0.height ?? 0) < ($1.height ?? 0) }) else {
-            return formats.compactMap(\.sizeEstimate).max()
+
+        guard let fullEstimate, let clip, let fraction = clip.fraction(of: duration) else {
+            return fullEstimate
         }
-        var total = best.sizeEstimate ?? 0
-        if !best.hasAudio, let audio = formats.filter({ $0.hasAudio && !$0.hasVideo }).compactMap(\.sizeEstimate).min() {
-            total += audio
-        }
-        return total > 0 ? total : nil
+        return Int64((Double(fullEstimate) * fraction).rounded())
     }
 }
