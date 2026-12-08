@@ -16,8 +16,8 @@ cd "$ROOT"
 CONFIGURATION="release"
 SIGN=1
 OUTPUT="$ROOT/dist"
-VERSION="${VERSION:-0.2.0}"
-BUILD_NUMBER="${BUILD_NUMBER:-5}"
+VERSION="${VERSION:-0.2.1}"
+BUILD_NUMBER="${BUILD_NUMBER:-6}"
 SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/pbrahmac/penguin/releases/latest/download/appcast.xml}"
 SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-IoT44Rsc+5qD3OIMhK+BbjuRxqh3epOAUbg1xsn0/xg=}"
 
