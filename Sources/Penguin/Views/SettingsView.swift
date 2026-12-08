@@ -39,8 +39,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Check Again") { state.recheckTools() }
-                .controlSize(.small)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -315,6 +313,15 @@ struct SettingsView: View {
                         Divider().padding(.leading, 30)
                     }
                 }
+                HStack(spacing: 8) {
+                    Text("Re-scan after installing, moving, or removing a tool.")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Check Again") { state.recheckTools() }
+                        .controlSize(.small)
+                }
+                .padding(.top, 8)
             }
         }
     }
