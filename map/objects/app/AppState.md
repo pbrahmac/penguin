@@ -28,14 +28,16 @@ path into the manager.
 ## Shape
 
 - Class and snapshot field: `Sources/Penguin/App/AppState.swift:12`, `:15`
-- Observes the manager: `:156`
-- Intent methods: `:199` submit, `:402` collection confirm, `:407` preview confirm with an optional clip, `:448` retry
-- URL scheme: `:258` handle a link, `:292` clear the review window
-- Settings mutation and tool overrides: `:488`, `:599`, `:620`
-- Yab access and diagnostics: `:632`, `:636`, `:685`
-- Windows: `:708` settings, `:712` history
+- Observes the manager: `:165`
+- Menu-bar progress and accessibility: `:116`, `:121`
+- Intent methods: `:257` submit, `:460` collection confirm, `:465` preview confirm with an optional clip, `:506` retry
+- Notification actions: `:227`
+- URL scheme: `:316` handle a link, `:350` clear the review window
+- Settings mutation and tool overrides: `:546`, `:658`, `:679`
+- Yab access and diagnostics: `:691`, `:695`, `:744`
+- Windows: `:767` settings, `:771` history
 
-Citations: `Sources/Penguin/App/AppState.swift:12,156,199,258`
+Citations: `Sources/Penguin/App/AppState.swift:12,116,165,257`
 
 ## Connected to
 

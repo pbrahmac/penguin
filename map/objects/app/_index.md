@@ -6,7 +6,7 @@
 - [Clip range](ClipRange.md) (verified)
 - [DownloadManager](DownloadManager.md) (verified)
 - [Job / JobState](Job.md) (verified)
-- [NotificationService](NotificationService.md) (stub)
+- [NotificationService](NotificationService.md) (verified)
 - [PenguinApp](PenguinApp.md) (stub)
 - [URL scheme](URLScheme.md) (verified)
 - [UpdateController](UpdateController.md) (verified)

@@ -332,6 +332,12 @@ popover, and act on the notification when it finishes.”
 **Done when:** the menu-bar icon reflects progress, not just state, and the
 notification actions work for completed and failed jobs.
 
+**Status:** implemented. The icon draws a progress ring with the percentage
+(template image, so it follows light/dark), the popover header shows percentage
+and ETA, and completion/failure notifications carry Show in Finder, Open, and
+Retry actions. Notification actions are only exercised in a bundled `.app`, so
+they need a manual check.
+
 ---
 
 ## P2 — Candidates worth doing next

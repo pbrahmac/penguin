@@ -141,7 +141,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - [x] `DownloadManager` turns the media time into a cutting fraction and ETA; `ProgressSnapshot.isIndeterminate` is no longer true for a cutting stage with a fraction
 - [x] Active card shows `Cutting NN%`, the position within the clip, and an ETA; post-processing steps are named (“Saving…”, “Merging…”, …)
 - [x] Unit tests for the parser and CR splitting; an integration test observes intermediate cutting progress from the fake toolchain
-- [ ] Menu-bar progress ring/percentage and notification actions (Show in Finder, Retry, Open)
+- [x] Menu-bar progress ring/percentage and notification actions (Show in Finder, Retry, Open)
 
 ## Verification snapshot
 

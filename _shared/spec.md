@@ -477,7 +477,7 @@ Specify these explicitly; menu-bar apps fail in ways ordinary apps do not.
 
 - **Popover behavior.** `MenuBarExtra` window popovers dismiss when focus is lost, which interacts badly with open/save panels and sheets. File pickers must be launched in a way that keeps the popover alive (or the popover must be re-presented after the panel closes). Verify text-field focus and paste work reliably when the popover opens. If Phase 0 shows these cannot be made reliable, switch the host per D6.
 - **Settings window.** An agent (`LSUIElement`) app has no Dock icon or app menu, so opening a Settings scene needs explicit handling (temporarily switching activation policy, then restoring it). Settings is reachable from the popover and from the menu-bar icon's context menu.
-- **Menu-bar icon states.** Distinct, accessible icon states for idle, active (with optional progress), queued, and error/attention. Do not rely on color alone.
+- **Menu-bar icon states.** Distinct, accessible icon states for idle, active (a progress ring and percentage), queued, and error/attention. Do not rely on color alone.
 - **Single instance.** Launching a second copy activates the first and exits.
 - **Launch at login.** Optional setting using `SMAppService`, off by default.
 - **Quit confirmation** when a job is active (§6.4).
@@ -512,6 +512,7 @@ Allow submission of another URL while a job is running. Keep the menu-bar item a
 - Request notification permission contextually, when the user enables notifications or when a completion notification is first useful.
 - If permission is denied, downloads must continue normally and the in-app status remains authoritative.
 - Notify on completion/failure only when appropriate; coalesce per collection rather than per entry.
+- Completion and failure notifications carry actions where they are meaningful: **Show in Finder**, **Open**, and **Retry** (failure). Tapping the notification reveals the output when there is one.
 - Do not claim a notification was delivered if the system denied permission.
 
 ### 7.5 Settings

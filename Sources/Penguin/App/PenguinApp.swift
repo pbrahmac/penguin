@@ -11,7 +11,7 @@ struct PenguinApp: App {
             PopoverView()
                 .environment(state)
         } label: {
-            Image(systemName: state.menuBarSymbol)
+            Image(nsImage: MenuBarStatusIcon.image(symbol: state.menuBarSymbol, progress: state.menuBarProgress))
                 .accessibilityLabel(state.menuBarAccessibilityLabel)
         }
         .menuBarExtraStyle(.window)

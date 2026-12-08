@@ -8,7 +8,7 @@ Penguin makes common media downloads easier to start and monitor without replaci
 
 ## Why Penguin?
 
-- Native SwiftUI menu-bar experience: click the icon, paste a link, download.
+- Native SwiftUI menu-bar experience: click the icon, paste a link, download. The icon turns into a progress ring with a percentage while something downloads, and completion/failure notifications can reveal the file or retry a failed job.
 - A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
 - Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
 - **Clip downloads:** for a single video or its audio, turn on **Clip** in the preview card and enter a start and end time (`90`, `1:30`, or `0:01:30`) to download only that range. The cut is frame-accurate, the range is shown in the queue and in history, and the preview clamps an end past the video’s duration.

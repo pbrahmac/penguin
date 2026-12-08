@@ -98,7 +98,14 @@ struct PopoverView: View {
     private var headerSubtitle: String {
         if !state.isReady { return "Starting…" }
         if let active = state.activeJob {
-            return active.state.title
+            var text = active.state.title
+            if let fraction = active.progress?.fraction {
+                text += " · \(Int((fraction * 100).rounded()))%"
+            }
+            if let eta = active.progress?.etaSeconds, eta > 0 {
+                text += eta < 60 ? " · \(eta)s left" : " · \(eta / 60)m left"
+            }
+            return text
         }
         if state.jobs.contains(where: { $0.state == .queued }) {
             return "\(state.jobs.filter { $0.state == .queued }.count) queued"
