@@ -28,6 +28,7 @@ final class UpdateController: NSObject {
     @ObservationIgnored private var hasActiveWork: @MainActor () -> Bool = { false }
     @ObservationIgnored private var notifyUpdates: @MainActor () -> Bool = { false }
     @ObservationIgnored private var automaticChecksEnabled = false
+    @ObservationIgnored private var automaticallyInstallsUpdates = false
     @ObservationIgnored private var periodicCheckTask: Task<Void, Never>?
 
     /// GitHub's API is cheap, but once a day is plenty for release checks.
@@ -38,12 +39,14 @@ final class UpdateController: NSObject {
 
     func configure(
         automaticChecks: Bool,
+        automaticallyInstalls: Bool,
         hasActiveWork: @escaping @MainActor () -> Bool,
         notifyUpdates: @escaping @MainActor () -> Bool
     ) {
         self.hasActiveWork = hasActiveWork
         self.notifyUpdates = notifyUpdates
         automaticChecksEnabled = automaticChecks
+        automaticallyInstallsUpdates = automaticallyInstalls
         githubRepository = Self.configuredRepository()
 
         let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String ?? ""
@@ -65,6 +68,7 @@ final class UpdateController: NSObject {
         controller = updaterController
         isConfigured = true
         updaterController.updater.automaticallyChecksForUpdates = automaticChecks
+        updaterController.updater.automaticallyDownloadsUpdates = automaticallyInstalls
         do {
             try updaterController.updater.start()
         } catch {
@@ -88,6 +92,13 @@ final class UpdateController: NSObject {
         } else {
             stopPeriodicChecks()
         }
+    }
+
+    /// Downloads an available update in the background and installs it on quit.
+    /// Sparkle still postpones the install while a download is active.
+    func setAutomaticallyInstalls(_ enabled: Bool) {
+        automaticallyInstallsUpdates = enabled
+        controller?.updater.automaticallyDownloadsUpdates = enabled
     }
 
     func checkForUpdates() {

@@ -23,9 +23,10 @@ and the runbook it points at when the step is a release step.
 | Build | `./build.sh` | `dist/Penguin.app`; it runs `verify-bundle.sh` at the end |
 | Verify bundle | `./_tools/verify-bundle.sh dist/Penguin.app` | exit 0 = arch, metadata, icon, notices, strict signature |
 | Disk image | `./_tools/make-dmg.sh` | `dist/Penguin-<version>.dmg` + `.sha256`; mounted app must pass `codesign --verify --strict` |
+| Update archive | `./_tools/make-update-archive.sh` | `dist/sparkle/Penguin-<version>.zip`; Sparkle's update payload |
 | Tag release | `./_tools/tag-release.sh <version>` | `vX.Y.Z` and the moving `latest` tag both pushed |
 | Bump yt-dlp | `./_tools/bump-yt-dlp.sh` (dry run), then `--apply` | `Tools/manifest.json` + lockfile; tests and canary must pass |
-| Appcast | `SPARKLE_BIN=… ./_tools/make-appcast.sh dist` | `appcast.xml`; needs Sparkle `generate_appcast` |
+| Appcast | `SPARKLE_BIN=… DOWNLOAD_URL_PREFIX=… ./_tools/make-appcast.sh dist/sparkle` | signed `appcast.xml`; needs Sparkle `generate_appcast` and the Keychain key |
 | Ad-hoc sign | `./_tools/sign-adhoc.sh <app>` | `codesign --verify --strict` passes |
 | Release sign | `./_tools/sign-and-notarize.sh <app>` | externally limited: needs a Developer ID certificate |
 | Notices | `python3 -I ./_tools/make-notices.py` | `THIRD_PARTY_NOTICES.txt`; verified by `build.sh` |

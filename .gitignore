@@ -9,6 +9,8 @@ dist/
 Tools/.cache/
 Tools/yt-dlp/
 Tools/bin/
+# Sparkle's release tools, downloaded only when generating an appcast
+Tools/sparkle/
 
 # macOS
 .DS_Store

@@ -15,6 +15,7 @@ project/operations decisions made during implementation (formerly in
 | 6 | Repository visibility | Public, so unsigned builds can check GitHub releases anonymously. Making it private again breaks Check Now unless a Sparkle appcast is configured. |
 | 7 | `penguin://` review surface | `MenuBarExtra` has no public API to open its popover, so a link opens a dedicated window hosting the same confirmation card. The link only enqueues; the preview stays the consent gate. |
 | 8 | Links and single instance | LaunchServices delivers a link to the running copy. If a second copy starts anyway, its app delegate forwards the link with a distributed notification, then quits without opening the queue. |
+| 9 | In-app updates | Sparkle appcast hosted as a GitHub release asset (`releases/latest/download/appcast.xml`); the EdDSA private key stays in the release Mac's login Keychain, the public key is committed in `build.sh`; automatic installation is off by default. |
 
 ## Check
 

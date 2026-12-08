@@ -50,6 +50,14 @@ else
   problem "Info.plist does not register the penguin URL scheme"
 fi
 
+sparkle_feed=$(/usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$APP/Contents/Info.plist" 2>/dev/null || true)
+sparkle_key=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$APP/Contents/Info.plist" 2>/dev/null || true)
+if [[ -n "$sparkle_feed" && -n "$sparkle_key" && "$sparkle_feed" != *"__"* && "$sparkle_key" != *"__"* ]]; then
+  note "Info.plist Sparkle feed and EdDSA public key"
+else
+  problem "Info.plist is missing SUFeedURL or SUPublicEDKey; in-app updates would be disabled"
+fi
+
 if [[ -f "$APP/Contents/Resources/AppIcon.icns" ]]; then
   note "app icon"
 else

@@ -704,14 +704,25 @@ struct StoreTests {
         let store = await Store.open(paths: paths)
         var settings = await store.currentSettings()
         #expect(settings.cookieMode == .none)
+        #expect(settings.automaticallyInstallUpdates == false)
         settings.cookieMode = .yab
         settings.destinationFolder = "/tmp/target"
+        settings.automaticallyInstallUpdates = true
         try await store.updateSettings(settings)
 
         let reopened = await Store.open(paths: paths)
         let loaded = await reopened.currentSettings()
         #expect(loaded.cookieMode == .yab)
         #expect(loaded.destinationFolder == "/tmp/target")
+        #expect(loaded.automaticallyInstallUpdates)
+    }
+
+    @Test func legacySettingsWithoutAutomaticInstallDecodeToOff() throws {
+        let json = #"{"schemaVersion":1,"settings":{"mediaMode":"audio","automaticUpdateChecks":false}}"#
+        let envelope = try JSONDecoder().decode(SettingsEnvelope.self, from: Data(json.utf8))
+        #expect(envelope.settings.mediaMode == .audio)
+        #expect(envelope.settings.automaticUpdateChecks == false)
+        #expect(envelope.settings.automaticallyInstallUpdates == false)
     }
 
     @Test func corruptQueueIsMovedAside() async throws {

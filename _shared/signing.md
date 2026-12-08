@@ -79,30 +79,32 @@ Prerequisites that do not exist on this machine:
 ## Updates
 
 When `SUFeedURL` and `SUPublicEDKey` are both set, Penguin uses Sparkle for
-signed in-app updates. If either is missing, **Check Now** falls back to the
-public GitHub Releases API and compares the app's version with the latest
-release; it links to the DMG rather than installing it. That is how the current
-unsigned builds update. The repository name comes from
+signed in-app updates. They are now defaults in `build.sh`, so every build
+carries them; if either is missing, **Check Now** falls back to the public
+GitHub Releases API and compares the app's version with the latest release,
+linking to the DMG rather than installing it. The repository name comes from
 `PenguinGitHubRepository` in `Info.plist` (`pbrahmac/penguin`), and the
 repository must stay public for anonymous checks.
 
-Release builds with Sparkle pass:
+The feed is `https://github.com/pbrahmac/penguin/releases/latest/download/appcast.xml`;
+the update zip and `appcast.xml` are uploaded as assets of the same release.
 
 ```bash
+# Only needed to override the committed defaults:
 SPARKLE_FEED_URL=https://example.com/appcast.xml \
 SPARKLE_PUBLIC_ED_KEY=... \
 ./build.sh
 ```
 
-`_tools/make-appcast.sh` wraps Sparkle's `generate_appcast`. The EdDSA private
-key lives in the login Keychain (`generate_keys`), never in the repository.
-Host the appcast and the archives together, and sign the archive with the same
-Developer ID identity used for the app.
+`_tools/make-update-archive.sh` zips the app and `_tools/make-appcast.sh` wraps
+Sparkle's `generate_appcast`. The EdDSA private key lives in the login Keychain
+(`generate_keys`), never in the repository. Host the appcast and the archives
+together. The archive is signed by Sparkle's EdDSA signature; it is not
+Developer ID signed, because no certificate exists on this machine.
 
 Sparkle itself is linked from SwiftPM, copied into `Contents/Frameworks`, and
-signed by both scripts. There is no delta-update generation in this repository;
-Sparkle's tool produces deltas when the previous archives are present in the
-same directory.
+signed by both scripts. Deltas are produced when the previous archives are
+present in the same directory.
 
 ## Verification performed here
 

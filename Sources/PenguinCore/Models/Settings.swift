@@ -18,6 +18,9 @@ public struct Settings: Codable, Sendable, Equatable {
     public var notifyForUpdates: Bool
     public var launchAtLogin: Bool
     public var automaticUpdateChecks: Bool
+    /// Download and install updates without a prompt. Off by default; a
+    /// download in progress still postpones the install.
+    public var automaticallyInstallUpdates: Bool
     public var proxyMode: ProxyMode
     public var manualProxy: String?
     public var rateLimit: String?
@@ -38,6 +41,7 @@ public struct Settings: Codable, Sendable, Equatable {
         notifyForUpdates: Bool = true,
         launchAtLogin: Bool = false,
         automaticUpdateChecks: Bool = true,
+        automaticallyInstallUpdates: Bool = false,
         proxyMode: ProxyMode = .automatic,
         manualProxy: String? = nil,
         rateLimit: String? = nil,
@@ -57,6 +61,7 @@ public struct Settings: Codable, Sendable, Equatable {
         self.notifyForUpdates = notifyForUpdates
         self.launchAtLogin = launchAtLogin
         self.automaticUpdateChecks = automaticUpdateChecks
+        self.automaticallyInstallUpdates = automaticallyInstallUpdates
         self.proxyMode = proxyMode
         self.manualProxy = manualProxy
         self.rateLimit = rateLimit
@@ -79,7 +84,7 @@ public struct Settings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case destinationFolder, mediaMode, videoPreset, maxHeight, audioFormat, cookieMode
         case manualCookieFile, browserCookies, yabSpaceID, clipboardSuggestion, notificationsEnabled
-        case notifyForUpdates, launchAtLogin, automaticUpdateChecks, proxyMode, manualProxy, rateLimit, toolOverrides
+        case notifyForUpdates, launchAtLogin, automaticUpdateChecks, automaticallyInstallUpdates, proxyMode, manualProxy, rateLimit, toolOverrides
     }
 
     public init(from decoder: any Decoder) throws {
@@ -99,6 +104,7 @@ public struct Settings: Codable, Sendable, Equatable {
         notifyForUpdates = try container.decodeIfPresent(Bool.self, forKey: .notifyForUpdates) ?? defaults.notifyForUpdates
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
         automaticUpdateChecks = try container.decodeIfPresent(Bool.self, forKey: .automaticUpdateChecks) ?? defaults.automaticUpdateChecks
+        automaticallyInstallUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyInstallUpdates) ?? defaults.automaticallyInstallUpdates
         proxyMode = try container.decodeIfPresent(ProxyMode.self, forKey: .proxyMode) ?? defaults.proxyMode
         manualProxy = try container.decodeIfPresent(String.self, forKey: .manualProxy)
         rateLimit = try container.decodeIfPresent(String.self, forKey: .rateLimit)
