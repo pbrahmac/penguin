@@ -113,8 +113,16 @@ final class AppState {
         return "bird"
     }
 
+    var menuBarProgress: Double? {
+        guard let active = activeJob, active.state == .downloading else { return nil }
+        return active.progress?.fraction
+    }
+
     var menuBarAccessibilityLabel: String {
         if let active = activeJob {
+            if let fraction = menuBarProgress {
+                return "Penguin, \(active.state.title), \(Int((fraction * 100).rounded())) percent"
+            }
             return "Penguin, \(active.state.title)"
         }
         if jobs.contains(where: { $0.state == .failed }) { return "Penguin, attention needed" }
@@ -182,17 +190,66 @@ final class AppState {
 
     private func handleFinished(_ finished: FinishedJob) {
         refreshPartialDownloads()
-        guard finished.outcome == .completed || finished.outcome == .completedWithFailures else { return }
         guard settings.notificationsEnabled, notificationsAuthorized else { return }
-        let body: String
-        if finished.isCollection {
-            body = finished.failedItems > 0
-                ? "\(finished.completedItems) of \(finished.completedItems + finished.failedItems) items downloaded."
-                : "All \(finished.completedItems) items downloaded."
-        } else {
-            body = "Saved to \(settings.destinationURL.lastPathComponent)."
+        let jobID = finished.job.id
+        let path = finished.job.outputPath
+        switch finished.outcome {
+        case .completed, .completedWithFailures:
+            let body: String
+            if finished.isCollection {
+                body = finished.failedItems > 0
+                    ? "\(finished.completedItems) of \(finished.completedItems + finished.failedItems) items downloaded."
+                    : "All \(finished.completedItems) items downloaded."
+            } else {
+                body = "Saved to \(settings.destinationURL.lastPathComponent)."
+            }
+            NotificationService.shared.notify(
+                title: finished.title,
+                body: body,
+                category: NotificationService.completedCategory,
+                jobID: jobID,
+                path: path
+            )
+        case .failed, .interrupted:
+            NotificationService.shared.notify(
+                title: finished.title,
+                body: finished.job.error?.message ?? "The download didn’t finish.",
+                category: NotificationService.failedCategory,
+                jobID: jobID,
+                path: path
+            )
+        case .cancelled:
+            break
         }
-        NotificationService.shared.notify(title: finished.title, body: body)
+    }
+
+    /// Routes a notification button or a tap on the notification itself.
+    func handleNotificationAction(_ action: String, jobID: UUID?, path: String?) {
+        switch action {
+        case NotificationService.retryAction:
+            if let jobID, let job = jobs.first(where: { $0.id == jobID }) {
+                retry(job)
+            }
+        case NotificationService.openAction:
+            if let path {
+                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            }
+        case NotificationService.showAction:
+            revealPath(path)
+        default:
+            // Tapping the notification body.
+            revealPath(path)
+        }
+    }
+
+    private func revealPath(_ path: String?) {
+        guard let path else { return }
+        let url = URL(fileURLWithPath: path)
+        if FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(settings.destinationURL)
+        }
     }
 
     // MARK: - Input actions

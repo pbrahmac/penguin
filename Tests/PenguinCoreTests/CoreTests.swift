@@ -462,6 +462,20 @@ struct ProgressParserTests {
         #expect(parser.parse("abc123dl {not json}") == nil)
         #expect(parser.parse("abc123pp nope") == nil)
     }
+
+    @Test func parsesFFmpegStatusLines() {
+        let line = "frame=  174 fps= 23 q=29.0 size=    1024KiB time=00:00:05.84 bitrate=1435.2kbits/s speed=0.773x elapsed=0:00:07.56    "
+        let progress = FFmpegProgressParser.parse(line)
+        #expect(abs((progress?.mediaSeconds ?? 0) - 5.84) < 0.001)
+        #expect(abs((progress?.speed ?? 0) - 0.773) < 0.001)
+        #expect(abs((progress?.elapsedSeconds ?? 0) - 7.56) < 0.001)
+    }
+
+    @Test func rejectsFFmpegMetadataAndUnavailableTime() {
+        #expect(FFmpegProgressParser.parse("    creation_time   : 2026-12-07T06:04:08.000000Z") == nil)
+        #expect(FFmpegProgressParser.parse("frame=  285 fps= 30 q=29.0 size= 2816KiB time=N/A bitrate=N/A speed=N/A elapsed=0:00:09.57") == nil)
+        #expect(FFmpegProgressParser.parse("") == nil)
+    }
 }
 
 @Suite("Error classification")
@@ -537,6 +551,12 @@ struct JobStateTests {
                 #expect(state.canTransition(to: target) == false, "\(state) → \(target) must be invalid")
             }
         }
+    }
+
+    @Test func cuttingProgressIsIndeterminateOnlyWithoutAFraction() {
+        #expect(!ProgressSnapshot(stage: .cutting, fraction: 0.4).isIndeterminate)
+        #expect(ProgressSnapshot(stage: .cutting).isIndeterminate)
+        #expect(ProgressSnapshot(stage: .probing, fraction: 0.2).isIndeterminate)
     }
 
     @Test func cancellationCannotComplete() {
@@ -857,6 +877,23 @@ struct ProcessRunnerTests {
         } catch {
             // expected
         }
+    }
+
+    @Test func splitsCarriageReturnProgressIntoSeparateLines() async throws {
+        let collector = Collector()
+        let runner = ProcessRunner()
+        _ = try await runner.run(
+            ProcessSpec(
+                executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "printf 'frame=1 time=00:00:01.00\\rframe=2 time=00:00:02.00\\r'"],
+                environment: [:]
+            )
+        ) { event in
+            if case .stdoutLine(let line) = event { collector.append(line) }
+        }
+        let lines = collector.all()
+        #expect(lines.contains { $0.contains("time=00:00:01.00") })
+        #expect(lines.contains { $0.contains("time=00:00:02.00") })
     }
 }
 

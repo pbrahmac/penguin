@@ -451,7 +451,7 @@ Keep process state, progress, final output URL, timestamps, retry count, and a s
 - Support removing a queued job and cancelling the active job.
 - A failed job must not prevent the next queued job from starting.
 - **Downloads are atomic (D7, revised).** Partial files stay in Penguin's own per-job temp directory (§4.7), so the destination never sees a half-finished file. Cancel, failure, and interruption keep the partials so **Retry** can resume with `--continue`; a successful download moves the verified file into the destination and removes its temp directory. Partials expire after 7 days without activity and can be cleared in Settings.
-- **Clips (single items only).** The preview can cut one video or audio item to a timestamp range. Input accepts `ss`, `mm:ss`, or `hh:mm:ss` with an optional fractional second; the start must be at least zero and before the end, and an end past the probed duration is clamped. The card shows the normalized range, its length, and a proportional size estimate. The range is fixed once the run starts; changing it means a new job. The output filename and history entry carry the range, and duplicate detection keys on media ID, mode, and exact range, so a full download and different clips do not collide. Clipped runs use `--download-sections` with `--force-keyframes-at-cuts` for frame-accurate edges and show an indeterminate stage because the ranged downloader reports only a final record. A retry keeps the range and temp directory but restarts that bounded span; ranged downloads cannot byte-resume.
+- **Clips (single items only).** The preview can cut one video or audio item to a timestamp range. Input accepts `ss`, `mm:ss`, or `hh:mm:ss` with an optional fractional second; the start must be at least zero and before the end, and an end past the probed duration is clamped. The card shows the normalized range, its length, and a proportional size estimate. The range is fixed once the run starts; changing it means a new job. The output filename and history entry carry the range, and duplicate detection keys on media ID, mode, and exact range, so a full download and different clips do not collide. Clipped runs use `--download-sections` with `--force-keyframes-at-cuts` for frame-accurate edges. yt-dlp emits no incremental download record for the ranged phase, but ffmpeg's own status lines are parsed into a determinate cutting percentage with an ETA, and the post-processing steps are shown separately. A retry keeps the range and temp directory but restarts that bounded span; ranged downloads cannot byte-resume.
 - Retries are explicit except for one automatic retry after a transient network-style failure. The automatic attempt reuses the partial files and never repeats a successful download.
 - Cancellation must terminate the yt-dlp process **and its process group** (§6.1), then clean up Penguin-owned temporary cookie files.
 - Do not start a second process while the prior process is still terminating.
@@ -477,7 +477,7 @@ Specify these explicitly; menu-bar apps fail in ways ordinary apps do not.
 
 - **Popover behavior.** `MenuBarExtra` window popovers dismiss when focus is lost, which interacts badly with open/save panels and sheets. File pickers must be launched in a way that keeps the popover alive (or the popover must be re-presented after the panel closes). Verify text-field focus and paste work reliably when the popover opens. If Phase 0 shows these cannot be made reliable, switch the host per D6.
 - **Settings window.** An agent (`LSUIElement`) app has no Dock icon or app menu, so opening a Settings scene needs explicit handling (temporarily switching activation policy, then restoring it). Settings is reachable from the popover and from the menu-bar icon's context menu.
-- **Menu-bar icon states.** Distinct, accessible icon states for idle, active (with optional progress), queued, and error/attention. Do not rely on color alone.
+- **Menu-bar icon states.** Distinct, accessible icon states for idle, active (a progress ring and percentage), queued, and error/attention. Do not rely on color alone.
 - **Single instance.** Launching a second copy activates the first and exits.
 - **Launch at login.** Optional setting using `SMAppService`, off by default.
 - **Quit confirmation** when a job is active (§6.4).
@@ -512,6 +512,7 @@ Allow submission of another URL while a job is running. Keep the menu-bar item a
 - Request notification permission contextually, when the user enables notifications or when a completion notification is first useful.
 - If permission is denied, downloads must continue normally and the in-app status remains authoritative.
 - Notify on completion/failure only when appropriate; coalesce per collection rather than per entry.
+- Completion and failure notifications carry actions where they are meaningful: **Show in Finder**, **Open**, and **Retry** (failure). Tapping the notification reveals the output when there is one.
 - Do not claim a notification was delivered if the system denied permission.
 
 ### 7.5 Settings

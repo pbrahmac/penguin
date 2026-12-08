@@ -555,6 +555,9 @@ struct ActiveDownloadCard: View {
         case .cancelling: return "Cancelling…"
         case .downloading:
             if job.progress?.stage == .cutting {
+                if let fraction = job.progress?.fraction {
+                    return prefix + "Cutting \(Int((fraction * 100).rounded()))%"
+                }
                 return prefix + "Cutting…"
             }
             if let progress = job.progress {

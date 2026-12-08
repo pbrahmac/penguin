@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/PenguinCore/Services/DownloadManager.swift
 date: 2026-12-07
-branch: main
+branch: feature/clip-progress
 ---
 
 # DownloadManager
@@ -27,25 +27,24 @@ session cannot reach yt-dlp without a fresh duration check.
 
 - Actor declaration: `Sources/PenguinCore/Services/DownloadManager.swift:99`
 - Owns the sweeper and partial store: `:107-108`
-- Recovers interrupted queue at startup: `:190-194`
-- Enqueue rejects clips on collections; job carries the range: `:295-299`, `:317`
-- Preview confirmation re-validates and clamps the chosen range: `:384-397`
-- Serial run loop and per-job process: `:708`, `:714`, `:1003`
-- Per-run nonce and parser: `:977-978`
-- Post-probe clip re-validation and estimate: `:862-879`
-- A detected collection drops the range: `:832-840`
-- Clip runs start in the indeterminate `cutting` stage: `:953-954`
-- Estimate uses the clip fraction: `:1247`
-- Retry and automatic retry preserve the range: `:620`, `:1442`
-- Duplicate key includes exact clip equality: `:1620`, `:1626`, `:1638`
-- Partials kept on failure/cancel/quit: `:1164-1165`
-- Partials removed only after the verified move: `:1146`
-- Retry reuses the original temp directory: `:620-621`
-- Single transition gate: `:1477-1479`
-- Persists queue and publishes snapshots: `:1661`, `:1674`
+- Recovers interrupted queue at startup: `:190`
+- Enqueue rejects clips on collections; job carries the range: `:299-300`, `:317`
+- Preview confirmation re-validates and clamps the chosen range: `:384-408`
+- Serial run loop and per-job process: `:708`, `:932`
+- Per-run nonce and parser: `:984-985`
+- Post-probe clip re-validation and estimate: `:866-882`
+- A detected collection drops the range: `:833-841`
+- Clip runs start in the cutting stage; ffmpeg status updates become a fraction and ETA: `:954`, `:1179-1230`
+- Finishing steps are named: `:1199`
+- Retry and automatic retry preserve the range: `:609`, `:1442`
+- Duplicate key includes exact clip equality: `:1661`, `:1676`
+- Retry reuses the original temp directory: `:621`
+- Partials survive failure/cancel/quit and are removed only after the verified move: `:1094-1122`, `:1153`
+- Single transition gate: `:1517-1519`
+- Persists queue and publishes snapshots: `:1701`, `:1714`
 - `ManagerSnapshot` / `ManagerEvent` surface: `:5`, `:71`
 
-Citations: `Sources/PenguinCore/Services/DownloadManager.swift:99,384,1614`
+Citations: `Sources/PenguinCore/Services/DownloadManager.swift:99,384,1179`
 
 ## Connected to
 

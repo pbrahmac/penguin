@@ -5,7 +5,7 @@ universe: live
 status: verified
 entity: Sources/PenguinCore/Models/Job.swift
 date: 2026-12-07
-branch: main
+branch: feature/clip-progress
 ---
 
 # Job / JobState
@@ -26,7 +26,7 @@ once the run starts.
 
 - `JobState` and `JobKind`: `Sources/PenguinCore/Models/Job.swift:9`, `:3`
 - Transition authority: `:53`
-- Indeterminate `cutting` stage: `:84`; progress honesty note `:79-87`
+- `cutting` stage: `:84`; it is indeterminate only while it has no fraction: `:119-121`
 - `CollectionPlan` and `PendingConfirmation`: `:131`, `:159`
 - `Job`: `:167`; `clip`: `:178`; `QueueEnvelope`: `:356`
 - Transitions are funneled through `DownloadManager`: `Sources/PenguinCore/Services/DownloadManager.swift:1477`

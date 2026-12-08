@@ -107,7 +107,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - [x] Range persisted on the job and history; shown in the active card and history rows
 - [x] Duplicate key is `mediaID + mode + clip`; full and different clips never collide
 - [x] Retry, automatic retry, and relaunch keep the range and the per-job temp directory; the ranged span restarts because `FFmpegFD` cannot resume partial output
-- [x] Indeterminate **Cutting** stage for ranged downloads (the ffmpeg downloader reports only a final progress record)
+- [x] Determinate **Cutting** progress parsed from ffmpeg's own stderr status lines (percentage of the range, ETA from its speed), with a distinct finishing stage for muxing/metadata/move
 - [x] Pinned-build behaviour recorded in `_shared/yt-dlp-flags.md`, including the ffmpeg `SSL_CERT_FILE` requirement
 
 ## Phase 9 — `penguin://` URL scheme
@@ -134,10 +134,19 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - [x] Release runbook covers archive, appcast, upload, key backup, and first adoption
 - [!] End-to-end update (older build → appcast → install → relaunch) needs a published Sparkle-enabled release; the first one must be installed by hand
 
+## Phase 11 — Clip progress and menu-bar progress
+
+- [x] `ProcessRunner` splits CR- and LF-terminated lines so ffmpeg's carriage-return status updates arrive live
+- [x] `FFmpegProgressParser` reads `time=`, `speed=`, and `elapsed=` from ffmpeg status lines and rejects metadata/`N/A`
+- [x] `DownloadManager` turns the media time into a cutting fraction and ETA; `ProgressSnapshot.isIndeterminate` is no longer true for a cutting stage with a fraction
+- [x] Active card shows `Cutting NN%`, the position within the clip, and an ETA; post-processing steps are named (“Saving…”, “Merging…”, …)
+- [x] Unit tests for the parser and CR splitting; an integration test observes intermediate cutting progress from the fake toolchain
+- [x] Menu-bar progress ring/percentage and notification actions (Show in Finder, Retry, Open)
+
 ## Verification snapshot
 
 - `swift build` passes with no errors or warnings.
-- `swift test`: 94 tests in 18 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, clip parsing/arguments/estimate, URL scheme parsing/matching, recorded real-output fixtures, release-version comparison, GitHub release decoding, settings migration, and partial-download retention/flush).
+- `swift test`: 99 tests in 18 suites pass (unit, persistence, cookies, process runner, fake-toolchain integration, clip parsing/arguments/estimate/cut progress, URL scheme parsing/matching, recorded real-output fixtures, release-version comparison, GitHub release decoding, settings migration, and partial-download retention/flush).
 - `PENGUIN_REAL_DOWNLOAD=1 swift test --filter RealDownloadCanary` passes against archive.org.
 - `./build.sh` produces `dist/Penguin.app`; bundled yt-dlp 2026.11.23, FFmpeg 9.1, Deno 2.9.8 report correctly from inside the bundle.
 - Recorded probe, progress, postprocess, and error fixtures from the pinned build are decoded by the test suite.
