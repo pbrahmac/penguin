@@ -14,7 +14,7 @@ waterfalls; if this index and a card disagree, fix the card.
 | settings/queue/history persistence | [Store](../objects/platform/Store.md), [Job](../objects/app/Job.md) | partial bytes, cookie jars |
 | pinned tools, overrides, scheduled bump | [ToolResolution](../objects/platform/ToolResolution.md), [release](../processes/release.md), `_tools/CONTEXT.md` | format selection, progress parsing |
 | build, DMG, tags, GitHub release | [release](../processes/release.md), [ToolResolution](../objects/platform/ToolResolution.md), `_shared/releasing.md`, `_shared/signing.md` | download engine |
-| updates, Check Now, notifications | [update-check](../processes/update-check.md), [GitHubRelease](../objects/platform/GitHubRelease.md), [UpdateController](../objects/app/UpdateController.md) | download engine, signing |
+| updates, Sparkle, appcast, Check Now | [update-check](../processes/update-check.md), [UpdateController](../objects/app/UpdateController.md), [GitHubRelease](../objects/platform/GitHubRelease.md), `_shared/releasing.md` | download engine, signing identity |
 | probe, preview, collections, live links | [ProbeService](../objects/engine/ProbeService.md), [ProbeJSON](../objects/engine/ProbeJSON.md), [Job](../objects/app/Job.md) | progress parser, partials |
 | error classification, retry decision | [ErrorClassifier](../objects/engine/ErrorClassifier.md), [ProgressParser](../objects/engine/ProgressParser.md), [DownloadManager](../objects/app/DownloadManager.md) | probe decode, format presets |
 | UI, views, theme, menu bar | [AppState](../objects/app/AppState.md), [Job](../objects/app/Job.md), [PenguinApp](../objects/app/PenguinApp.md), [NotificationService](../objects/app/NotificationService.md) | engine internals |

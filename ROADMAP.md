@@ -193,6 +193,10 @@ penguin://download
 
 ### 3. Automatic in-app updates (Sparkle)
 
+**Status:** implemented. The appcast is generated and signed locally; the
+end-to-end install still needs a published Sparkle-enabled release, and the
+first such release must be installed by hand once.
+
 **User story:** Penguin notices a new release, downloads it, verifies it, quits,
 replaces itself, and relaunches — the person never fetches a DMG by hand.
 
@@ -274,14 +278,14 @@ the mechanism work.
 
 **Done when**
 
-- An older Sparkle-enabled build finds a test appcast, downloads the update,
+- [ ] An older Sparkle-enabled build finds a test appcast, downloads the update,
   verifies its EdDSA signature, installs it, and relaunches without a manual
   DMG download.
-- A tampered or unsigned archive is rejected.
-- An update arriving during a download waits, then installs and leaves the
+- [ ] A tampered or unsigned archive is rejected.
+- [ ] An update arriving during a download waits, then installs and leaves the
   interrupted job resumable.
-- Settings, queue, history, and destination preferences survive the update.
-- Turning automatic installation off still allows manual checks and installs.
+- [ ] Settings, queue, history, and destination preferences survive the update.
+- [x] Turning automatic installation off still allows manual checks and installs.
 
 ---
 

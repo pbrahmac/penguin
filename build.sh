@@ -18,8 +18,21 @@ SIGN=1
 OUTPUT="$ROOT/dist"
 VERSION="${VERSION:-0.2.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-5}"
-SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
-SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"
+SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/pbrahmac/penguin/releases/latest/download/appcast.xml}"
+SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-IoT44Rsc+5qD3OIMhK+BbjuRxqh3epOAUbg1xsn0/xg=}"
+
+# Sparkle is all-or-nothing: a feed without the matching public key (or the
+# reverse) would silently disable updates or break the update chain.
+if [[ -n "$SPARKLE_FEED_URL" || -n "$SPARKLE_PUBLIC_ED_KEY" ]]; then
+  if [[ -z "$SPARKLE_FEED_URL" || -z "$SPARKLE_PUBLIC_ED_KEY" ]]; then
+    echo "error: set both SPARKLE_FEED_URL and SPARKLE_PUBLIC_ED_KEY, or neither." >&2
+    exit 1
+  fi
+  if [[ "$SPARKLE_FEED_URL" != https://* ]]; then
+    echo "error: SPARKLE_FEED_URL must be an https URL." >&2
+    exit 1
+  fi
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

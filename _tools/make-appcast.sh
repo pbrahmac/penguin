@@ -6,7 +6,9 @@
 # the extracted `bin/` directory, or put the tools on PATH.
 #
 # Usage:
-#   SPARKLE_BIN=/path/to/Sparkle/bin _tools/make-appcast.sh dist
+#   SPARKLE_BIN=/path/to/Sparkle/bin \
+#   DOWNLOAD_URL_PREFIX=https://github.com/pbrahmac/penguin/releases/download/v0.2.1/ \
+#   _tools/make-appcast.sh dist/sparkle
 #
 # The EdDSA private key stays in the login Keychain. `generate_appcast` finds it
 # automatically; it never belongs in the repository.

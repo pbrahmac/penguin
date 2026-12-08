@@ -148,6 +148,7 @@ final class AppState {
         loadYabSpaces()
         UpdateController.shared.configure(
             automaticChecks: snapshot.settings.automaticUpdateChecks,
+            automaticallyInstalls: snapshot.settings.automaticallyInstallUpdates,
             hasActiveWork: { [weak self] in self?.hasActiveWork ?? false },
             notifyUpdates: { [weak self] in self?.settings.notifyForUpdates ?? false }
         )
@@ -490,6 +491,7 @@ final class AppState {
         mutation(&updated)
         snapshot.settings = updated
         UpdateController.shared.setAutomaticChecks(updated.automaticUpdateChecks)
+        UpdateController.shared.setAutomaticallyInstalls(updated.automaticallyInstallUpdates)
         Task { await manager?.setSettings(updated) }
     }
 

@@ -382,6 +382,13 @@ struct SettingsView: View {
                         .foregroundStyle(PenguinTheme.danger)
                 }
                 Toggle("Check for Penguin updates automatically", isOn: binding(\.automaticUpdateChecks))
+                if UpdateController.shared.isConfigured {
+                    Toggle("Install updates automatically", isOn: binding(\.automaticallyInstallUpdates))
+                    Text("Downloads an update in the background and installs it when Penguin quits. A running download is never interrupted.")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 8) {
                     Button(UpdateController.shared.isChecking ? "Checking…" : "Check Now") {
                         state.checkForUpdates()

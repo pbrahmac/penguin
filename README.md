@@ -52,7 +52,9 @@ Sites change often, and yt-dlp is updated frequently to keep up, so Penguin ship
 
 An available update is hard to miss: the menu-bar icon changes, the popover shows a **Download** banner, and Settings shows the new version. If notifications are allowed, Penguin can also post one alert per new version; that is a separate toggle in Settings. If a download fails because a site has changed, Penguin also offers to check for an update.
 
-A future signed build can use [Sparkle](https://sparkle-project.org/) for in-app installation when an appcast and EdDSA key are configured. The bundled tools are never replaced silently outside of a signed Penguin update.
+A Sparkle-enabled build can install updates itself. Releases publish a signed appcast, and **Settings › General** offers **Check Now** plus an optional **Install updates automatically** switch (off by default). An update never interrupts a download: installation waits until the queue is idle and then happens on quit. Because Penguin is ad-hoc signed, macOS may ask again for permissions (Full Disk Access, Keychain) after an update; a Developer ID signature is the long-term fix.
+
+The first release with the appcast must be installed by hand once; later releases can update themselves.
 
 ## Using Penguin
 

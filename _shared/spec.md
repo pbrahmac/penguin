@@ -581,6 +581,7 @@ yt-dlp exit codes are coarse; classification depends on parsing stderr, which is
 **Mechanism (decided, D4).** Option A:
 
 - Ship Penguin updates with **Sparkle 2** (EdDSA-signed appcast, hosted with the release artifacts). Since Penguin is not sandboxed, Sparkle's standard installer path applies. Sign the Sparkle framework and its helper/XPC components inside-out in `build.sh`.
+- The appcast and the update zip are GitHub release assets. The feed URL is `https://github.com/pbrahmac/penguin/releases/latest/download/appcast.xml`, so it always resolves to the newest release's appcast. The EdDSA **public** key is a default in `build.sh` and therefore in every build; the **private** key lives only in the release Mac's login Keychain and is never committed.
 - A **CI job** (`_tools/bump-yt-dlp.sh`) checks for new yt-dlp releases on a schedule, updates `Tools/manifest.json` (version + checksum), runs the full test suite including the fixture corpus and the canary download (§10), and opens a PR (or cuts a release automatically if green). This keeps the gap between a yt-dlp fix and a Penguin release to days.
 - When a download fails with an "extractor broken / site changed" classification (§8.1), Penguin checks for a newer Penguin release and offers to install it.
 
@@ -589,7 +590,7 @@ yt-dlp exit codes are coarse; classification depends on parsing stderr, which is
 **Rules.**
 
 - Do not silently self-update executable code independently of the signed app.
-- Updates are user-visible and user-controlled (automatic checks can be toggled; installation prompts unless the user enabled automatic installation).
+- Updates are user-visible and user-controlled (automatic checks can be toggled; installation prompts unless the user enabled automatic installation). Automatic installation is **off by default**; when on, Sparkle downloads in the background and installs on quit.
 - The updater must not interrupt an active download without confirmation; defer installation until the queue is idle.
 - App Translocation/quarantine: an app run from a disk image or Downloads cannot update itself in place. Detect and prompt to move to `/Applications` (§3.3).
 
