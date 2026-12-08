@@ -51,8 +51,9 @@ Postprocess records contain `status` (`started`/`finished`), `postprocessor`, an
 5. The probe JSON for a single archive.org item includes `formats` with video-only fields; format selection must tolerate missing `vcodec`/`acodec`.
 6. `--ffmpeg-location` should be the directory containing both ffmpeg and ffprobe.
 7. Ranged downloads do **not** emit incremental `download:` progress: the ffmpeg downloader reports only one final `finished` record, followed by postprocess records. However, **ffmpeg itself writes status lines to stderr** (`frame=… time=… speed=… elapsed=…`, separated by carriage returns) for the whole cut. Penguin parses those `time=` values into a determinate `cutting` stage (fraction of the clip, ETA from `speed=`), and falls back to an indeterminate stage if they are ever absent. Because `ProcessRunner` must see them as they happen, it treats both CR and LF as line terminators.
-8. A clipped child process needs `SSL_CERT_FILE=/etc/ssl/cert.pem` because ffmpeg, unlike yt-dlp's native downloaders, does not find the macOS roots on its own.
-9. **Ranged downloads cannot resume at byte level.** yt-dlp sends them to `FFmpegFD`, which always runs ffmpeg with `-y` into `<name>.mp4.part` and has no resume path. A retry keeps the job's range and temp directory but re-fetches only that bounded span from the start; it never restarts the whole video. This is a downloader limitation, so Penguin must not promise byte-level resume for clips.
+8. **`--print` implies `--quiet`**, and quiet hides ffmpeg's status lines too. The baseline always needs `--print after_move:` for the output path, so clipped invocations append `--no-quiet` (after the print argument) to expose the cut progress. Without it the cut looks hung.
+9. A clipped child process needs `SSL_CERT_FILE=/etc/ssl/cert.pem` because ffmpeg, unlike yt-dlp's native downloaders, does not find the macOS roots on its own.
+10. **Ranged downloads cannot resume at byte level.** yt-dlp sends them to `FFmpegFD`, which always runs ffmpeg with `-y` into `<name>.mp4.part` and has no resume path. A retry keeps the job's range and temp directory but re-fetches only that bounded span from the start; it never restarts the whole video. This is a downloader limitation, so Penguin must not promise byte-level resume for clips.
 
 ## Re-verification
 

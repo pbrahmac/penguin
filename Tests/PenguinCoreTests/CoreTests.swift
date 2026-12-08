@@ -394,6 +394,7 @@ struct ClipRangeTests {
         )
         #expect(!whole.arguments.contains("--download-sections"))
         #expect(!whole.arguments.contains("--force-keyframes-at-cuts"))
+        #expect(!whole.arguments.contains("--no-quiet"))
         #expect(whole.environment["SSL_CERT_FILE"] == nil)
 
         let clip = ClipRange(start: 10, end: 20)
@@ -404,6 +405,8 @@ struct ClipRangeTests {
         let sectionIndex = try! #require(clipped.arguments.firstIndex(of: "--download-sections"))
         #expect(clipped.arguments[sectionIndex + 1] == "*0:00:10.000-0:00:20.000")
         #expect(clipped.arguments.contains("--force-keyframes-at-cuts"))
+        // --print implies --quiet, which would hide ffmpeg's cut progress.
+        #expect(clipped.arguments.contains("--no-quiet"))
         #expect(clipped.arguments.contains { $0.contains("[clip 10s-20s]") })
         // The bundled ffmpeg needs the macOS root store for ranged HTTPS input.
         if FileManager.default.fileExists(atPath: "/etc/ssl/cert.pem") {
