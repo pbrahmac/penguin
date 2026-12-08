@@ -4,8 +4,8 @@ cluster: app
 universe: live
 status: verified
 entity: Sources/Penguin/App/AppState.swift
-date: 2026-12-06
-branch: 831e7ba
+date: 2026-12-07
+branch: feature/clip-downloads
 ---
 
 # AppState
@@ -24,7 +24,7 @@ and Keychain checks live in one place instead of in views.
 
 - Class and snapshot field: `Sources/Penguin/App/AppState.swift:12`, `:15`
 - Observes the manager: `:136`
-- Intent methods: `:178` submit, `:233` collection confirm, `:238` preview confirm, `:279` retry
+- Intent methods: `:178` submit, `:233` collection confirm, `:238` preview confirm with an optional clip, `:279` retry
 - Settings mutation and tool overrides: `:319`, `:430`, `:451`
 - Yab access and diagnostics: `:467`, `:500`
 - Manifest notice path: `:558-562`

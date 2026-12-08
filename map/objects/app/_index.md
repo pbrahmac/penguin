@@ -3,6 +3,7 @@
 
 - [AppDelegate](AppDelegate.md) (stub)
 - [AppState](AppState.md) (verified)
+- [Clip range](ClipRange.md) (verified)
 - [DownloadManager](DownloadManager.md) (verified)
 - [Job / JobState](Job.md) (verified)
 - [NotificationService](NotificationService.md) (stub)

@@ -235,9 +235,9 @@ final class AppState {
         Task { await manager?.confirm(jobID: job.id, collectionLimit: collectionLimit) }
     }
 
-    func confirmPreview() {
+    func confirmPreview(clip: ClipRange? = nil) {
         guard let job = pendingJob else { return }
-        Task { await manager?.confirm(jobID: job.id) }
+        Task { await manager?.confirmPreview(jobID: job.id, clip: clip) }
     }
 
     func updatePending(

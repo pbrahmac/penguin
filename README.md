@@ -11,8 +11,9 @@ Penguin makes common media downloads easier to start and monitor without replaci
 - Native SwiftUI menu-bar experience: click the icon, paste a link, download.
 - A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
 - Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
+- **Clip downloads:** for a single video or its audio, turn on **Clip** in the preview card and enter a start and end time (`90`, `1:30`, or `0:01:30`) to download only that range. The cut is frame-accurate, the range is shown in the queue and in history, and the preview clamps an end past the video’s duration.
 - A serial queue with progress and cancellation.
-- Resumable downloads: partial files stay in Penguin's cache, so a retry or relaunch continues where it stopped. Only a finished, verified file is moved into your destination folder.
+- Resumable downloads: partial files stay in Penguin's cache, so a retry or relaunch continues where it stopped. Only a finished, verified file is moved into your destination folder. A clipped download keeps its range across retries but restarts that range, because the bundled ffmpeg downloader cannot resume its partial output.
 - Recent-download history that removes entries whose file you deleted from disk.
 - Optional browser-cookie support for sites where you are authorized to access the content.
 - Includes compatible, signed yt-dlp, ffmpeg/ffprobe, and a JavaScript runtime that yt-dlp needs for some sites; no separate installation is required.
@@ -56,7 +57,7 @@ A future signed build can use [Sparkle](https://sparkle-project.org/) for in-app
 
 1. Click the Penguin icon in the menu bar.
 2. Paste a link into the field (if a link is already on your clipboard, Penguin offers it as a one-click suggestion, which can be turned off in Settings).
-3. Check the preview, choose video or audio and a quality, and download.
+3. Check the preview, choose video or audio and a quality, optionally set a **Clip** range, and download.
 
 Paste and the clipboard suggestion are the only ways to add a link; there is no drag-and-drop, URL scheme, or global hotkey.
 

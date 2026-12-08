@@ -32,6 +32,9 @@ Test media: `https://archive.org/details/BigBuckBunny_124` (Creative Commons, 46
 | `--embed-metadata`, `--embed-thumbnail` | Accepted for audio (requires ffmpeg). |
 | `--extract-audio`, `--audio-format` | Accepted; `best` means keep the source codec/container where possible. |
 | `--merge-output-format mp4` | Accepted; a merge preference only. |
+| `--download-sections "*H:MM:SS.mmm-H:MM:SS.mmm"` | Accepted. The `*` prefix makes it a time range rather than chapter names. With this build, ranged input switches to the **ffmpeg downloader**: the debug log shows `Invoking ffmpeg downloader` and `ffmpeg -ss <start> -t <length> -i <url>`, so DASH/HLS sources are seeked and only the requested span is read, not the whole item. A 10 s span produced an exactly 10.000 s file in both video and audio modes. |
+| `--force-keyframes-at-cuts` | Accepted. Re-encodes around both cut points; video and audio clips both measured exactly 10.000 s with this flag. |
+| Ranged ffmpeg input over HTTPS | **Requires a CA bundle.** The bundled ffmpeg does not use the macOS root store, so the ffmpeg downloader fails with `ffmpeg exited with code 251` (certificate verify failed) unless the child environment sets `SSL_CERT_FILE=/etc/ssl/cert.pem`. Verified against YouTube DASH and archive.org. |
 
 ## Progress JSON shape
 
@@ -47,6 +50,9 @@ Postprocess records contain `status` (`started`/`finished`), `postprocessor`, an
 4. `--paths` must always receive absolute paths.
 5. The probe JSON for a single archive.org item includes `formats` with video-only fields; format selection must tolerate missing `vcodec`/`acodec`.
 6. `--ffmpeg-location` should be the directory containing both ffmpeg and ffprobe.
+7. Ranged downloads do **not** emit incremental `download:` progress: the ffmpeg downloader reports only one final `finished` record, followed by postprocess records. Penguin shows a clip as an indeterminate `cutting` stage until the final record and `after_move` path arrive.
+8. A clipped child process needs `SSL_CERT_FILE=/etc/ssl/cert.pem` because ffmpeg, unlike yt-dlp's native downloaders, does not find the macOS roots on its own.
+9. **Ranged downloads cannot resume at byte level.** yt-dlp sends them to `FFmpegFD`, which always runs ffmpeg with `-y` into `<name>.mp4.part` and has no resume path. A retry keeps the job's range and temp directory but re-fetches only that bounded span from the start; it never restarts the whole video. This is a downloader limitation, so Penguin must not promise byte-level resume for clips.
 
 ## Re-verification
 

@@ -6,15 +6,36 @@ import Foundation
 public enum ArgumentBuilder {
     public static let filenameTemplate = "%(title).150B [%(id)s].%(ext)s"
 
-    public static func childEnvironment(paths: PenguinPaths) -> [String: String] {
-        [
+    /// Clipped names reserve room for the range suffix inside the 150-byte
+    /// title budget, so the total length stays in the same envelope as a full
+    /// download.
+    public static func filenameTemplate(for clip: ClipRange?) -> String {
+        guard let clip else { return filenameTemplate }
+        let reserved = clip.filenameSuffix.utf8.count
+        let titleBudget = max(1, 150 - reserved)
+        return "%(title).\(titleBudget)B [%(id)s]\(clip.filenameSuffix).%(ext)s"
+    }
+
+    public static func childEnvironment(paths: PenguinPaths, includeSystemCertificates: Bool = false) -> [String: String] {
+        var environment: [String: String] = [
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
             "LANG": "en_US.UTF-8",
             "LC_ALL": "en_US.UTF-8",
             "TMPDIR": paths.tempDirectory.path
         ]
+        // yt-dlp's ffmpeg downloader uses ffmpeg's own TLS stack, which does
+        // not find the macOS roots on its own. Clipped downloads are forced
+        // through that downloader to seek to the range, so point OpenSSL at
+        // the system bundle. Without this, every HTTPS clip fails with
+        // "certificate verify failed" in the pinned ffmpeg build.
+        if includeSystemCertificates, FileManager.default.fileExists(atPath: systemCertificateFile) {
+            environment["SSL_CERT_FILE"] = systemCertificateFile
+        }
+        return environment
     }
+
+    private static let systemCertificateFile = "/etc/ssl/cert.pem"
 
     public static func downloadInvocation(
         job: Job,
@@ -33,10 +54,18 @@ public enum ArgumentBuilder {
         args += ["--no-playlist"]
         args += formatArguments(job: job)
 
+        if let clip = job.clip {
+            // A "*" prefix makes this a time range instead of chapter names.
+            // With the pinned build this is handled by the ffmpeg downloader,
+            // which seeks to the range and copies only the requested span.
+            args += ["--download-sections", clip.ytDlpSection]
+            args += ["--force-keyframes-at-cuts"]
+        }
+
         let jobTemp = paths.jobTempDirectory(name: job.tempDirectoryName)
         args += ["--paths", "temp:\(jobTemp.path)"]
         args += ["--paths", "home:\(settings.destinationURL.path)"]
-        args += ["-o", filenameTemplate]
+        args += ["-o", filenameTemplate(for: job.clip)]
         // Partials stay in the job temp directory, so a retry resumes them. The
         // final file is still moved into the destination folder by yt-dlp.
         args += ["--no-overwrites", "--continue"]
@@ -64,7 +93,7 @@ public enum ArgumentBuilder {
         return DownloadInvocation(
             executable: tools.ytDlp,
             arguments: args,
-            environment: childEnvironment(paths: paths),
+            environment: childEnvironment(paths: paths, includeSystemCertificates: job.clip != nil),
             workingDirectory: jobTemp
         )
     }

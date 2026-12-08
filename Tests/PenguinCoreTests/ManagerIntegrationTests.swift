@@ -40,7 +40,7 @@ struct DownloadManagerIntegrationTests {
         #expect(FileManager.default.fileExists(atPath: path))
         #expect(completed.outputFileBytes != nil)
 
-        let history = await manager.currentHistory()
+        let history = try await env.waitForHistory(manager) { !$0.isEmpty }
         #expect(history.count == 1)
         #expect(history.first?.outcome == .completed)
         #expect(history.first?.title == "Fake Video")
@@ -154,6 +154,83 @@ struct DownloadManagerIntegrationTests {
         #expect(video.state == .completed, "video was blocked by an audio entry")
     }
 
+    @Test func clipIsStoredAndDoesNotCollideWithFullOrOtherClips() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let url = "https://example.com/watch?v=abc"
+        let clip = ClipRange(start: 10, end: 20)
+
+        let clipID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080,
+            audioFormat: .m4a, clip: clip
+        )
+        let preview = try await env.waitForJob(manager) {
+            $0.id == clipID && $0.pendingConfirmation == .preview
+        }
+        #expect(preview.clip == clip)
+        #expect(preview.estimatedBytes == 344_000) // 10 of 125 seconds of the 1080p estimate
+        await manager.confirmPreview(jobID: preview.id, clip: preview.clip)
+
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == clipID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "state was \(completed.state): \(completed.error?.message ?? "")")
+        #expect(completed.clip == clip)
+        let history = try await env.waitForHistory(manager) { $0.first?.clip == clip }
+        #expect(history.first?.clip == clip)
+
+        // A full download of the same media is a different output, so it must
+        // reach the normal preview instead of the duplicate prompt.
+        let fullID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a
+        )
+        let fullPreview = try await env.waitForJob(manager) {
+            $0.id == fullID && $0.pendingConfirmation != nil
+        }
+        #expect(fullPreview.pendingConfirmation == .preview)
+        #expect(fullPreview.clip == nil)
+
+        // A second, different range is also a distinct output.
+        let otherClip = ClipRange(start: 30, end: 40)
+        let otherID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080,
+            audioFormat: .m4a, clip: otherClip
+        )
+        let otherPreview = try await env.waitForJob(manager) {
+            $0.id == otherID && $0.pendingConfirmation != nil
+        }
+        #expect(otherPreview.pendingConfirmation == .preview)
+        #expect(otherPreview.clip == otherClip)
+    }
+
+    @Test func retryPreservesTheClipRange() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let clip = ClipRange(start: 5, end: 15)
+
+        let id = try await manager.enqueue(
+            url: "https://example.com/fail", mode: .video, preset: .compatible,
+            maxHeight: 1080, audioFormat: .m4a, clip: clip
+        )
+        let preview = try await env.waitForJob(manager) { $0.id == id && $0.pendingConfirmation == .preview }
+        await manager.confirmPreview(jobID: preview.id, clip: clip)
+
+        let failed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == id && $0.state.isTerminal
+        }
+        #expect(failed.state == .failed)
+        #expect(failed.clip == clip)
+
+        let retryID = try #require(await manager.retry(jobID: failed.id))
+        let retried = try await env.waitForJob(manager, timeout: .seconds(10)) {
+            $0.id == retryID && $0.pendingConfirmation == .preview
+        }
+        #expect(retried.clip == clip)
+        #expect(retried.tempDirectoryName == failed.tempDirectoryName)
+    }
+
     @Test func deletedOutputIsPrunedFromHistoryAndDoesNotBlock() async throws {
         let env = try FakeEnvironment()
         defer { env.cleanup() }
@@ -186,7 +263,7 @@ struct DownloadManagerIntegrationTests {
         }
         #expect(second.state == .completed, "a deleted file still blocked the download")
 
-        let history = await manager.currentHistory()
+        let history = try await env.waitForHistory(manager) { $0.count == 1 && $0.first?.jobID == secondID }
         #expect(history.count == 1)
         #expect(history.first?.jobID == secondID)
     }
@@ -286,7 +363,9 @@ struct DownloadManagerIntegrationTests {
         #expect(children.allSatisfy { $0.state == .completed })
         #expect(children.allSatisfy { $0.outputPath != nil })
 
-        let history = await manager.currentHistory()
+        let history = try await env.waitForHistory(manager) { history in
+            history.contains { $0.jobID == pending.id && $0.outcome == .completed }
+        }
         #expect(history.first(where: { $0.jobID == pending.id })?.outcome == .completed)
     }
 }
@@ -350,6 +429,24 @@ private struct FakeEnvironment {
         let jobs = await manager.currentJobs()
         let summary = jobs.map { "\($0.state.rawValue)/\($0.pendingConfirmation?.rawValue ?? "-")" }.joined(separator: ", ")
         throw FakeEnvironmentError.timeout("No job matched within \(timeout). Jobs: [\(summary)]")
+    }
+
+    /// History is appended just after a job turns terminal, so tests that read
+    /// it immediately must wait for the write rather than race it.
+    func waitForHistory(
+        _ manager: DownloadManager,
+        timeout: Duration = .seconds(5),
+        _ predicate: ([HistoryEntry]) -> Bool
+    ) async throws -> [HistoryEntry] {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while clock.now < deadline {
+            let history = await manager.currentHistory()
+            if predicate(history) { return history }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let history = await manager.currentHistory()
+        throw FakeEnvironmentError.timeout("History did not match within \(timeout). Entries: \(history.count)")
     }
 
     func cleanup() {

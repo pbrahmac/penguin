@@ -27,7 +27,7 @@ the card is edited.
 
 ## Depth policy
 
-Only load-bearing nouns have filled cards (15). Secondary types have stubs.
+Only load-bearing nouns have filled cards (16). Secondary types have stubs.
 Files with no card are reachable through their cluster's `See` links. Do not
 add cards for every file just to make the shelf look complete — that is a
 second spec, not a map.

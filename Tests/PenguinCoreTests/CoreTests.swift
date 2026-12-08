@@ -125,6 +125,130 @@ struct ArgumentTests {
     }
 }
 
+@Suite("Clip ranges")
+struct ClipRangeTests {
+    @Test func parsesAcceptedTimeFormats() {
+        #expect(ClipTime.parse("90") == 90)
+        #expect(ClipTime.parse("1:30") == 90)
+        #expect(ClipTime.parse("01:30") == 90)
+        #expect(ClipTime.parse("0:01:30") == 90)
+        #expect(ClipTime.parse("1:02:03") == 3723)
+        #expect(ClipTime.parse("1:02:03.500") == 3723.5)
+        #expect(ClipTime.parse("0:00:00.250") == 0.25)
+        #expect(ClipTime.parse("  1:30  ") == 90)
+    }
+
+    @Test func rejectsMalformedOrOutOfRangeTimes() {
+        for raw in ["", "   ", "abc", "-5", "1:-2", "1:60", "1:2:60", "1:2:3:4", "1..2", "::", "1:2a", "99999999999999999999"] {
+            #expect(ClipTime.parse(raw) == nil, "accepted \(raw)")
+        }
+    }
+
+    @Test func formatsCanonicalDisplayAndFileTokens() {
+        #expect(ClipTime.format(90) == "1:30")
+        #expect(ClipTime.format(3723.5) == "1:02:03.500")
+        #expect(ClipTime.format(3723.5, includeMilliseconds: false) == "1:02:03")
+        #expect(ClipTime.ytDlpStamp(3723.5) == "1:02:03.500")
+        #expect(ClipTime.fileToken(90) == "1m30s")
+        #expect(ClipTime.fileToken(3723.5) == "1h02m03.500s")
+    }
+
+    @Test func validatesAndClampsAgainstDuration() throws {
+        let range = ClipRange(start: 10, end: 20)
+        #expect(try ClipRange.resolve(startText: "0:10", endText: "0:20", duration: 125).get() == range)
+        let clamped = try ClipRange.resolve(startText: "0:10", endText: "0:20", duration: 15).get()
+        #expect(clamped == ClipRange(start: 10, end: 15))
+        #expect(clamped.duration == 5)
+
+        #expect(ClipRange.resolve(startText: "abc", endText: "20", duration: 125) == .failure(.invalidStart))
+        #expect(ClipRange.resolve(startText: "10", endText: "abc", duration: 125) == .failure(.invalidEnd))
+        #expect(ClipRange.resolve(startText: "20", endText: "10", duration: 125) == .failure(.endBeforeStart))
+        #expect(ClipRange.resolve(startText: "10", endText: "10", duration: 125) == .failure(.endBeforeStart))
+        #expect(ClipRange.resolve(startText: "125", endText: "130", duration: 125) == .failure(.startPastDuration))
+    }
+
+    @Test func clipSurvivesJobAndHistoryRoundTrips() throws {
+        let clip = ClipRange(start: 10.5, end: 20.25)
+        let job = Job(urlString: "https://example.com/watch?v=1", clip: clip)
+        let decodedJob = try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(job))
+        #expect(decodedJob.clip == clip)
+
+        let entry = HistoryEntry(
+            jobID: job.id, title: "Fake", host: "example.com",
+            mode: .video, clip: clip, outcome: .completed
+        )
+        let decodedEntry = try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(entry))
+        #expect(decodedEntry.clip == clip)
+
+        // History written by an older build has no clip key.
+        let legacy = #"{"jobID":"00000000-0000-0000-0000-000000000001","title":"Old","host":"example.com","mode":"video","outcome":"completed"}"#
+        let legacyEntry = try JSONDecoder().decode(HistoryEntry.self, from: Data(legacy.utf8))
+        #expect(legacyEntry.clip == nil)
+    }
+
+    @Test func estimatedSizeScalesByClipFraction() {
+        let probe = ProbeResult(
+            title: "Fake",
+            mediaID: "fake1",
+            extractor: "Generic",
+            webpageURLString: "https://example.com/watch?v=1",
+            duration: 100,
+            formats: [
+                MediaFormat(formatID: "136", ext: "mp4", height: 720, vcodec: "avc1", acodec: "none", filesize: 1_000_000)
+            ]
+        )
+        let full = probe.estimatedBytes(mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a)
+        let clipped = probe.estimatedBytes(
+            mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a,
+            clip: ClipRange(start: 20, end: 30)
+        )
+        #expect(full == 1_000_000)
+        #expect(clipped == 100_000)
+    }
+
+    @Test func clipArgumentsAndEnvironmentAreAddedOnlyForClips() {
+        // The range suffix takes its bytes from the title budget.
+        let clipTemplate = ArgumentBuilder.filenameTemplate(for: ClipRange(start: 10, end: 20))
+        #expect(clipTemplate.contains("[clip 10s-20s]"))
+        #expect(clipTemplate.hasPrefix("%(title).135B"))
+        #expect(ArgumentBuilder.filenameTemplate(for: nil) == ArgumentBuilder.filenameTemplate)
+
+        let paths = PenguinPaths.temporary(root: URL(fileURLWithPath: "/tmp/penguin-tests"))
+        let settings = Settings(destinationFolder: "/tmp/dest")
+        let tools = ResolvedTools(
+            ytDlp: URL(fileURLWithPath: "/tmp/yt-dlp"),
+            ffmpeg: URL(fileURLWithPath: "/tmp/ffmpeg"),
+            ffprobe: URL(fileURLWithPath: "/tmp/ffprobe"),
+            jsRuntime: URL(fileURLWithPath: "/tmp/deno"),
+            jsRuntimeName: "deno",
+            ytDlpVersion: "2026.11.23"
+        )
+
+        let whole = ArgumentBuilder.downloadInvocation(
+            job: Job(urlString: "https://example.com/watch?v=1"),
+            settings: settings, tools: tools, paths: paths, cookieJar: nil, nonce: "n0nce", proxy: nil
+        )
+        #expect(!whole.arguments.contains("--download-sections"))
+        #expect(!whole.arguments.contains("--force-keyframes-at-cuts"))
+        #expect(whole.environment["SSL_CERT_FILE"] == nil)
+
+        let clip = ClipRange(start: 10, end: 20)
+        let clipped = ArgumentBuilder.downloadInvocation(
+            job: Job(urlString: "https://example.com/watch?v=1", clip: clip),
+            settings: settings, tools: tools, paths: paths, cookieJar: nil, nonce: "n0nce", proxy: nil
+        )
+        let sectionIndex = try! #require(clipped.arguments.firstIndex(of: "--download-sections"))
+        #expect(clipped.arguments[sectionIndex + 1] == "*0:00:10.000-0:00:20.000")
+        #expect(clipped.arguments.contains("--force-keyframes-at-cuts"))
+        #expect(clipped.arguments.contains { $0.contains("[clip 10s-20s]") })
+        // The bundled ffmpeg needs the macOS root store for ranged HTTPS input.
+        if FileManager.default.fileExists(atPath: "/etc/ssl/cert.pem") {
+            #expect(clipped.environment["SSL_CERT_FILE"] == "/etc/ssl/cert.pem")
+        }
+        #expect(clipped.arguments.suffix(2) == ["--", "https://example.com/watch?v=1"])
+    }
+}
+
 @Suite("Progress parsing")
 struct ProgressParserTests {
     let nonce = "abc123"

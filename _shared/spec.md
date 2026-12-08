@@ -146,7 +146,7 @@ Define this up front; retrofitting it is expensive.
 - Corruption recovery: if a file fails to decode, move it aside as `*.corrupt-<timestamp>`, start from defaults, and surface a non-blocking notice. Never crash on a bad store.
 - Migrations: a forward-only chain keyed by `schemaVersion`. A newer-than-known version triggers a read-only "this data was created by a newer Penguin" state, not data loss.
 - Single-writer actor (§2.4) plus a single-instance guard (§7.1) prevents two processes corrupting the same files.
-- The persisted queue stores only what is needed to resume: job IDs, URLs (sanitized for logs, but stored as entered), chosen options, state, temp-directory name, and timestamps. It never stores cookie content or secrets.
+- The persisted queue stores only what is needed to resume: job IDs, URLs (sanitized for logs, but stored as entered), chosen options, an optional clip range, state, temp-directory name, and timestamps. It never stores cookie content or secrets.
 
 ## 3. Runtime dependencies and discovery
 
@@ -450,6 +450,7 @@ Keep process state, progress, final output URL, timestamps, retry count, and a s
 - Support removing a queued job and cancelling the active job.
 - A failed job must not prevent the next queued job from starting.
 - **Downloads are atomic (D7, revised).** Partial files stay in Penguin's own per-job temp directory (§4.7), so the destination never sees a half-finished file. Cancel, failure, and interruption keep the partials so **Retry** can resume with `--continue`; a successful download moves the verified file into the destination and removes its temp directory. Partials expire after 7 days without activity and can be cleared in Settings.
+- **Clips (single items only).** The preview can cut one video or audio item to a timestamp range. Input accepts `ss`, `mm:ss`, or `hh:mm:ss` with an optional fractional second; the start must be at least zero and before the end, and an end past the probed duration is clamped. The card shows the normalized range, its length, and a proportional size estimate. The range is fixed once the run starts; changing it means a new job. The output filename and history entry carry the range, and duplicate detection keys on media ID, mode, and exact range, so a full download and different clips do not collide. Clipped runs use `--download-sections` with `--force-keyframes-at-cuts` for frame-accurate edges and show an indeterminate stage because the ranged downloader reports only a final record. A retry keeps the range and temp directory but restarts that bounded span; ranged downloads cannot byte-resume.
 - Retries are explicit except for one automatic retry after a transient network-style failure. The automatic attempt reuses the partial files and never repeats a successful download.
 - Cancellation must terminate the yt-dlp process **and its process group** (§6.1), then clean up Penguin-owned temporary cookie files.
 - Do not start a second process while the prior process is still terminating.
@@ -460,7 +461,7 @@ Keep process state, progress, final output URL, timestamps, retry count, and a s
 
 ### 6.5 History
 
-Persist a bounded recent-download history containing only necessary metadata, such as title, source host, final path, media ID, mode, completion date, and outcome.
+Persist a bounded recent-download history containing only necessary metadata, such as title, source host, final path, media ID, mode, clip range, completion date, and outcome.
 
 - Do not persist cookies, raw command lines containing secrets, or full diagnostic output.
 - Handle deleted/moved files gracefully (show as "file not found"; disable Open in Finder).
