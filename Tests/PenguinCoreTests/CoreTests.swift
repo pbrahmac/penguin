@@ -105,6 +105,22 @@ struct ArgumentTests {
         #expect(invocation.arguments.contains("--progress-template"))
         #expect(invocation.arguments.contains(where: { $0.contains("n0ncedl") }))
         #expect(invocation.environment["TMPDIR"] == paths.tempDirectory.path)
+        #expect(invocation.arguments.contains("home:/tmp/dest"))
+
+        // A job with an explicit destination (from a penguin:// link)
+        // overrides the Settings folder in the home path.
+        let linkedJob = Job(urlString: "https://example.com/watch?v=1", destinationFolder: "/tmp/elsewhere")
+        let linkedInvocation = ArgumentBuilder.downloadInvocation(
+            job: linkedJob,
+            settings: Settings(destinationFolder: "/tmp/dest"),
+            tools: makeTools(),
+            paths: paths,
+            cookieJar: nil,
+            nonce: "n0nce",
+            proxy: nil
+        )
+        #expect(linkedInvocation.arguments.contains("home:/tmp/elsewhere"))
+        #expect(!linkedInvocation.arguments.contains("home:/tmp/dest"))
     }
 
     @Test func probeInvocationChoosesPlaylistMode() {
@@ -137,6 +153,42 @@ struct URLSchemeTests {
         #expect(request.maxHeight == nil)
         #expect(request.audioFormat == nil)
         #expect(request.clip == nil)
+        #expect(request.autoStart == false)
+        #expect(request.destinationFolder == nil)
+    }
+
+    @Test func parsesDestinationParameter() throws {
+        let absolute = try URLSchemeRequest.parse(
+            "penguin://download?url=\(encodedTarget)&destination=%2FUsers%2Fme%2FMovies%20Clips"
+        ).get()
+        #expect(absolute.destinationFolder == "/Users/me/Movies Clips")
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let tilde = try URLSchemeRequest.parse(
+            "penguin://download?url=\(encodedTarget)&destination=%7E%2FDownloads%2FClips%2F"
+        ).get()
+        #expect(tilde.destinationFolder == home + "/Downloads/Clips")
+
+        // Dot segments resolve visibly instead of hiding the real folder.
+        let dotted = try URLSchemeRequest.parse(
+            "penguin://download?url=\(encodedTarget)&destination=%2Ftmp%2Fa%2F..%2Fb"
+        ).get()
+        #expect(dotted.destinationFolder == "/tmp/b")
+    }
+
+    @Test func parsesAutoFlagVariants() throws {
+        for raw in ["auto=1", "auto=true", "auto=yes", "auto", "auto=", "AUTO=TRUE"] {
+            let request = try URLSchemeRequest.parse(
+                "penguin://download?url=\(encodedTarget)&\(raw)"
+            ).get()
+            #expect(request.autoStart, "expected \(raw) to enable autoStart")
+        }
+        for raw in ["auto=0", "auto=false", "auto=no"] {
+            let request = try URLSchemeRequest.parse(
+                "penguin://download?url=\(encodedTarget)&\(raw)"
+            ).get()
+            #expect(!request.autoStart, "expected \(raw) to leave autoStart off")
+        }
     }
 
     @Test func parsesAllKnownOptions() throws {
@@ -216,6 +268,35 @@ struct URLSchemeTests {
             "penguin://download?url=\(encodedTarget)&mode=video&mode=audio",
             .duplicateParameter("mode")
         )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&auto=maybe",
+            .invalidValue(
+                parameter: "auto", value: "maybe",
+                allowed: ["1", "true", "yes", "0", "false", "no"]
+            )
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&auto=1&auto=0",
+            .duplicateParameter("auto")
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&destination=Movies%2FClips",
+            .invalidValue(
+                parameter: "destination", value: "Movies/Clips",
+                allowed: ["an absolute path or ~/… under 1024 characters"]
+            )
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&destination=",
+            .invalidValue(
+                parameter: "destination", value: "",
+                allowed: ["an absolute path or ~/… under 1024 characters"]
+            )
+        )
+        expectFailure(
+            "penguin://download?url=\(encodedTarget)&destination=%2Ftmp%2Fa&destination=%2Ftmp%2Fb",
+            .duplicateParameter("destination")
+        )
     }
 
     @Test func rejectsIncompleteOrInvalidClips() {
@@ -273,6 +354,25 @@ struct URLSchemeTests {
         var clipped = job
         clipped.clip = ClipRange(start: 10, end: 20)
         #expect(clip.matches(job: clipped, settings: settings))
+
+        // Auto-start changes how a job begins, not what it downloads, so an
+        // auto link still matches the job a plain link queued (and vice versa).
+        let auto = try URLSchemeRequest.parse(
+            "penguin://download?url=\(encodedTarget)&auto=1"
+        ).get()
+        #expect(auto.matches(job: job, settings: settings))
+        #expect(request.matches(job: job, settings: settings) == auto.matches(job: job, settings: settings))
+
+        // Destination is part of the request's identity: the same link aimed
+        // at another folder is a new request, not a repeat of the queued job.
+        let withDestination = try URLSchemeRequest.parse(
+            "penguin://download?url=\(encodedTarget)&destination=%2Ftmp%2Fclips"
+        ).get()
+        #expect(!withDestination.matches(job: job, settings: settings))
+        var destinationJob = job
+        destinationJob.destinationFolder = "/tmp/clips"
+        #expect(withDestination.matches(job: destinationJob, settings: settings))
+        #expect(!request.matches(job: destinationJob, settings: settings))
     }
 
     private func expectFailure(
@@ -348,6 +448,20 @@ struct ClipRangeTests {
         let legacy = #"{"jobID":"00000000-0000-0000-0000-000000000001","title":"Old","host":"example.com","mode":"video","outcome":"completed"}"#
         let legacyEntry = try JSONDecoder().decode(HistoryEntry.self, from: Data(legacy.utf8))
         #expect(legacyEntry.clip == nil)
+    }
+
+    @Test func destinationFolderSurvivesJobRoundTripAndLegacyDecodesNil() throws {
+        let job = Job(urlString: "https://example.com/watch?v=1", destinationFolder: "/tmp/clips")
+        let decoded = try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(job))
+        #expect(decoded.destinationFolder == "/tmp/clips")
+        #expect(decoded.resolvedDestinationFolder(settings: Settings(destinationFolder: "/tmp/settings")) == "/tmp/clips")
+
+        // A job persisted by an older build has no destination key: it falls
+        // back to the Settings folder at download time.
+        let legacy = #"{"urlString":"https://example.com/watch?v=1"}"#
+        let legacyJob = try JSONDecoder().decode(Job.self, from: Data(legacy.utf8))
+        #expect(legacyJob.destinationFolder == nil)
+        #expect(legacyJob.resolvedDestinationFolder(settings: Settings(destinationFolder: "/tmp/settings")) == "/tmp/settings")
     }
 
     @Test func estimatedSizeScalesByClipFraction() {
@@ -728,9 +842,11 @@ struct StoreTests {
         var settings = await store.currentSettings()
         #expect(settings.cookieMode == .none)
         #expect(settings.automaticallyInstallUpdates == false)
+        #expect(settings.allowURLSchemeAutoDownload == false)
         settings.cookieMode = .yab
         settings.destinationFolder = "/tmp/target"
         settings.automaticallyInstallUpdates = true
+        settings.allowURLSchemeAutoDownload = true
         try await store.updateSettings(settings)
 
         let reopened = await Store.open(paths: paths)
@@ -738,6 +854,7 @@ struct StoreTests {
         #expect(loaded.cookieMode == .yab)
         #expect(loaded.destinationFolder == "/tmp/target")
         #expect(loaded.automaticallyInstallUpdates)
+        #expect(loaded.allowURLSchemeAutoDownload)
     }
 
     @Test func legacySettingsWithoutAutomaticInstallDecodeToOff() throws {
@@ -746,6 +863,7 @@ struct StoreTests {
         #expect(envelope.settings.mediaMode == .audio)
         #expect(envelope.settings.automaticUpdateChecks == false)
         #expect(envelope.settings.automaticallyInstallUpdates == false)
+        #expect(envelope.settings.allowURLSchemeAutoDownload == false)
     }
 
     @Test func corruptQueueIsMovedAside() async throws {

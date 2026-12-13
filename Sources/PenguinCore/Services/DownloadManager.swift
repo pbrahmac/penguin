@@ -285,6 +285,19 @@ public actor DownloadManager {
 
     /// Adds a URL to the queue. The probe happens in the worker loop, so the UI
     /// can keep accepting links while a download runs.
+    ///
+    /// `autoStart` (the `penguin://` `auto=1` parameter) skips the preview
+    /// confirmation — but only when the person enabled
+    /// `Settings.allowURLSchemeAutoDownload`; otherwise it behaves exactly
+    /// like a plain enqueue. Skipping the preview never skips the other
+    /// confirmations: collections, duplicates, and low-disk warnings still
+    /// park the job for a decision.
+    ///
+    /// `destinationFolder` (the `penguin://destination=` parameter) pins this
+    /// job to a folder instead of the Settings destination. It is stored on
+    /// the job, so retries and collection children keep it. A path that
+    /// already exists as a file is rejected here; a missing folder is created
+    /// when the download starts, like the Settings destination.
     @discardableResult
     public func enqueue(
         url rawURL: String,
@@ -294,7 +307,9 @@ public actor DownloadManager {
         audioFormat: AudioFormat? = nil,
         clip: ClipRange? = nil,
         forceCollection: Bool = false,
-        collectionLimit: Int? = nil
+        collectionLimit: Int? = nil,
+        autoStart: Bool = false,
+        destinationFolder: String? = nil
     ) async throws -> UUID {
         if forceCollection, clip != nil {
             throw ManagerError.notAllowed("Clips are available for single videos, not playlists or channels.")
@@ -307,6 +322,15 @@ public actor DownloadManager {
             throw ManagerError.invalidURL(reason.message)
         }
 
+        let cleanedDestination = destinationFolder?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedDestination = (cleanedDestination?.isEmpty ?? true) ? nil : cleanedDestination
+        if let resolvedDestination {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: resolvedDestination, isDirectory: &isDirectory), !isDirectory.boolValue {
+                throw ManagerError.notAllowed("That destination is a file, not a folder.")
+            }
+        }
+
         var job = Job(
             urlString: normalized,
             kind: forceCollection ? .collection : .single,
@@ -314,7 +338,9 @@ public actor DownloadManager {
             preset: preset ?? settings.videoPreset,
             maxHeight: maxHeight ?? settings.effectiveMaxHeight,
             audioFormat: audioFormat ?? settings.audioFormat,
-            clip: clip
+            clip: clip,
+            destinationFolder: resolvedDestination,
+            previewConfirmed: autoStart && settings.allowURLSchemeAutoDownload
         )
         if forceCollection {
             job.collection = CollectionPlan(requestedLimit: collectionLimit ?? 10)
@@ -472,7 +498,8 @@ public actor DownloadManager {
                 mode: jobs[index].mode,
                 preset: jobs[index].preset,
                 maxHeight: jobs[index].maxHeight,
-                audioFormat: jobs[index].audioFormat
+                audioFormat: jobs[index].audioFormat,
+                destinationFolder: jobs[index].destinationFolder
             )
             child.title = entry.title
             child.duration = entry.duration
@@ -626,6 +653,7 @@ public actor DownloadManager {
         copy.thumbnailURLString = job.thumbnailURLString
         copy.mediaID = job.mediaID
         copy.webpageURLString = job.webpageURLString
+        copy.destinationFolder = job.destinationFolder
         copy.retryOf = job.id
         if job.kind == .collection {
             copy.collection = CollectionPlan(requestedLimit: job.collection?.requestedLimit ?? 10)
@@ -648,7 +676,8 @@ public actor DownloadManager {
             maxHeight: job.maxHeight,
             audioFormat: job.audioFormat,
             forceCollection: true,
-            collectionLimit: limit
+            collectionLimit: limit,
+            destinationFolder: job.destinationFolder
         )
     }
 
@@ -912,7 +941,7 @@ public actor DownloadManager {
         jobs[index].estimatedBytes = estimate
         let check = DiskSpaceChecker.check(
             estimatedBytes: estimate,
-            destination: settings.destinationURL,
+            destination: destinationURL(for: jobs[index]),
             temp: paths.tempDirectory
         )
         if check.isLow && !diskOverrides.contains(jobID) {
@@ -939,7 +968,7 @@ public actor DownloadManager {
         }
 
         do {
-            try ensureDestinationAvailable()
+            try ensureDestinationAvailable(for: jobs[index])
         } catch {
             fail(jobID: jobID, error: .make(.destinationUnavailable))
             await persistQueue()
@@ -1116,7 +1145,7 @@ public actor DownloadManager {
         // A successful process may still have produced no file (for example an
         // extractor that skipped). Verify rather than assume.
         let outputURL = jobs[index].outputPath.map { URL(fileURLWithPath: $0) }
-            ?? findProducedFile(in: settings.destinationURL, newerThan: jobs[index].startedAt)
+            ?? findProducedFile(in: destinationURL(for: jobs[index]), newerThan: jobs[index].startedAt)
         guard let outputURL, FileManager.default.fileExists(atPath: outputURL.path) else {
             fail(jobID: jobID, error: .make(.unknown, message: "The download finished, but Penguin couldn’t find the file it produced. Check the destination folder."))
             clearRunArtifacts(jobID: jobID)
@@ -1493,6 +1522,7 @@ public actor DownloadManager {
         // Keep an already-confirmed preview so the automatic attempt goes
         // straight back to downloading; failures during probing still show it.
         copy.previewConfirmed = job.previewConfirmed
+        copy.destinationFolder = job.destinationFolder
         jobs.append(copy)
         await persistQueue()
         await publish()
@@ -1536,8 +1566,14 @@ public actor DownloadManager {
 
     // MARK: - Filesystem
 
-    private func ensureDestinationAvailable() throws {
-        let url = settings.destinationURL
+    /// The folder a job downloads to: its explicit `destination=` folder
+    /// when a link set one, otherwise the Settings destination.
+    private func destinationURL(for job: Job) -> URL {
+        job.resolvedDestinationURL(settings: settings)
+    }
+
+    private func ensureDestinationAvailable(for job: Job) throws {
+        let url = destinationURL(for: job)
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
             guard isDirectory.boolValue, FileManager.default.isWritableFile(atPath: url.path) else {

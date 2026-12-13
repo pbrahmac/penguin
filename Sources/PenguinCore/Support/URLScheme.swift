@@ -10,6 +10,15 @@ public struct URLSchemeRequest: Sendable, Equatable {
     public var maxHeight: Int?
     public var audioFormat: AudioFormat?
     public var clip: ClipRange?
+    /// The caller asked to skip the preview (`auto=1`). The app only honors
+    /// this when the person enabled "allow auto-download" in Settings;
+    /// `DownloadManager.enqueue` applies that gate, so parsing stays neutral.
+    public var autoStart: Bool
+    /// An explicit download folder (`destination=`), already tilde-expanded
+    /// and standardized by the parser. Nil means the Settings destination.
+    /// Unlike `autoStart`, this is part of the request's identity: the same
+    /// link aimed at two folders is two different downloads.
+    public var destinationFolder: String?
 
     public init(
         urlString: String,
@@ -17,7 +26,9 @@ public struct URLSchemeRequest: Sendable, Equatable {
         preset: VideoPreset? = nil,
         maxHeight: Int? = nil,
         audioFormat: AudioFormat? = nil,
-        clip: ClipRange? = nil
+        clip: ClipRange? = nil,
+        autoStart: Bool = false,
+        destinationFolder: String? = nil
     ) {
         self.urlString = urlString
         self.mode = mode
@@ -25,6 +36,8 @@ public struct URLSchemeRequest: Sendable, Equatable {
         self.maxHeight = maxHeight
         self.audioFormat = audioFormat
         self.clip = clip
+        self.autoStart = autoStart
+        self.destinationFolder = destinationFolder
     }
 
     /// Cap the raw invocation before parsing. Any local process can open the
@@ -34,6 +47,11 @@ public struct URLSchemeRequest: Sendable, Equatable {
     /// Heights the UI offers. A known parameter outside this set is rejected
     /// rather than silently rounded to a different quality.
     public static let allowedMaxHeights = [2160, 1440, 1080, 720, 480, 360]
+
+    /// Longest accepted `destination` after expansion. The 8 KB link cap
+    /// already bounds the raw query; this keeps a pathological path out of
+    /// the persisted queue.
+    public static let maximumDestinationLength = 1024
 
     /// Parses `penguin://download?url=…` plus optional options. Unknown
     /// parameters are ignored for forward compatibility; malformed known
@@ -53,7 +71,7 @@ public struct URLSchemeRequest: Sendable, Equatable {
         guard action == "download" else { return .failure(.unsupportedAction(action.isEmpty ? nil : action)) }
 
         var parameters: [String: String] = [:]
-        let known: Set<String> = ["url", "mode", "preset", "maxheight", "audioformat", "start", "end"]
+        let known: Set<String> = ["url", "mode", "preset", "maxheight", "audioformat", "start", "end", "auto", "destination"]
         for item in components.queryItems ?? [] {
             let name = item.name.lowercased()
             guard known.contains(name) else { continue }
@@ -135,30 +153,89 @@ public struct URLSchemeRequest: Sendable, Equatable {
             return .failure(.incompleteClip)
         }
 
+        // `destination` must name a folder: tilde-expand (`~/…` from scripts),
+        // then standardize so `.`/`..` segments resolve visibly instead of
+        // hiding where the file will land. The preview card shows this exact
+        // path, which is what makes a non-auto link's consent meaningful.
+        // Existence is not checked here — parsing must stay pure; the manager
+        // rejects an existing file at enqueue and creates a missing folder
+        // when the download starts.
+        var destinationFolder: String?
+        if let rawDestination = parameters["destination"] {
+            let trimmed = rawDestination.trimmingCharacters(in: .whitespacesAndNewlines)
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            // Standardize only absolute paths: `URL(fileURLWithPath:)` would
+            // silently absolutize a relative one against the working
+            // directory, hiding the relative-ness the guard below rejects.
+            let standardized = expanded.hasPrefix("/")
+                ? URL(fileURLWithPath: expanded).standardizedFileURL.path
+                : expanded
+            let hasControl = standardized.unicodeScalars.contains { scalar in
+                scalar.value < 0x20 || scalar.value == 0x7F
+            }
+            guard !trimmed.isEmpty, !hasControl, standardized.hasPrefix("/"),
+                  standardized.utf8.count <= maximumDestinationLength else {
+                return .failure(.invalidValue(
+                    parameter: "destination",
+                    value: rawDestination,
+                    allowed: ["an absolute path or ~/… under 1024 characters"]
+                ))
+            }
+            destinationFolder = standardized
+        }
+
+        // `auto` is a flag: bare `&auto` (empty value) means on, like `=1`.
+        // Anything else must spell out on/off; an unrecognized value fails
+        // loudly instead of guessing whether the caller wanted a download.
+        var autoStart = false
+        if let rawAuto = parameters["auto"] {
+            switch rawAuto.lowercased() {
+            case "", "1", "true", "yes":
+                autoStart = true
+            case "0", "false", "no":
+                autoStart = false
+            default:
+                return .failure(.invalidValue(
+                    parameter: "auto",
+                    value: rawAuto,
+                    allowed: ["1", "true", "yes", "0", "false", "no"]
+                ))
+            }
+        }
+
         return .success(URLSchemeRequest(
             urlString: target.url.absoluteString,
             mode: mode,
             preset: preset,
             maxHeight: maxHeight,
             audioFormat: audioFormat,
-            clip: clip
+            clip: clip,
+            autoStart: autoStart,
+            destinationFolder: destinationFolder
         ))
     }
 
     /// A stable key for rapid-repeat suppression and already-queued checks.
     /// Missing options resolve exactly as `enqueue` would resolve them.
+    /// `autoStart` is deliberately excluded: it changes how a job starts,
+    /// not what it downloads, so an auto link matches the job a plain link
+    /// already queued. `destinationFolder` is included (resolved against
+    /// Settings when absent): aiming the same link at another folder is a
+    /// different request, not a repeat.
     public func fingerprint(settings: Settings) -> String {
         let resolvedMode = mode ?? settings.mediaMode
         let resolvedPreset = preset ?? settings.videoPreset
         let resolvedHeight = resolvedMode == .video ? (maxHeight ?? settings.maxHeight) : nil
         let resolvedAudio = audioFormat ?? settings.audioFormat
+        let resolvedDestination = destinationFolder ?? settings.destinationFolder
         return URLSchemeRequest.fingerprint(
             urlString: urlString,
             mode: resolvedMode,
             preset: resolvedPreset,
             maxHeight: resolvedHeight,
             audioFormat: resolvedAudio,
-            clip: clip
+            clip: clip,
+            destinationFolder: resolvedDestination
         )
     }
 
@@ -172,7 +249,8 @@ public struct URLSchemeRequest: Sendable, Equatable {
             preset: job.preset,
             maxHeight: job.maxHeight,
             audioFormat: job.audioFormat,
-            clip: job.clip
+            clip: job.clip,
+            destinationFolder: job.destinationFolder ?? settings.destinationFolder
         ) == fingerprint(settings: settings)
     }
 
@@ -182,11 +260,12 @@ public struct URLSchemeRequest: Sendable, Equatable {
         preset: VideoPreset,
         maxHeight: Int?,
         audioFormat: AudioFormat,
-        clip: ClipRange?
+        clip: ClipRange?,
+        destinationFolder: String? = nil
     ) -> String {
         let height = maxHeight.map(String.init) ?? "none"
         let range = clip.map { "\($0.start)-\($0.end)" } ?? "full"
-        return [urlString, mode.rawValue, preset.rawValue, height, audioFormat.rawValue, range]
+        return [urlString, mode.rawValue, preset.rawValue, height, audioFormat.rawValue, range, destinationFolder ?? ""]
             .joined(separator: "|")
     }
 }

@@ -4,7 +4,7 @@ cluster: app
 universe: live
 status: verified
 entity: Sources/PenguinCore/Support/URLScheme.swift
-date: 2026-12-07
+date: 2026-12-13
 branch: main
 ---
 
@@ -18,19 +18,30 @@ preview job.
 
 Any local app can open a custom scheme, so a link is untrusted input. Parsing
 therefore lives in `PenguinCore` (no AppKit, covered by unit tests) and a link
-can only do what Paste can: enqueue a job and show a preview. There is no
-destination parameter, no shell, and no auto-start. Unknown parameters are
-ignored so older Penguin versions keep working with newer links; a known
-parameter with an invalid value fails loudly instead of silently choosing a
-different quality.
+previews before it downloads, like Paste. There is no shell. Two parameters
+bend the default flow, both consent-gated. `auto=1` asks to skip the preview,
+and `DownloadManager.enqueue` honors it only when the person enabled
+`Settings.allowURLSchemeAutoDownload` (off by default) — the gate lives in the
+manager, not the parser, so no caller can bypass it. Even then only the
+preview is skipped; collections, duplicates, and low-disk warnings still
+confirm. `destination=` names the download folder instead of the Settings
+one: the parser tilde-expands and standardizes it, the preview card shows the
+exact path as the consent step, and unattended use rides on the same auto
+opt-in. Unknown parameters are ignored so older Penguin versions keep working
+with newer links; a known parameter with an invalid value fails loudly instead
+of silently choosing a different quality.
 
 ## Shape
 
-- Request fields and clip range: `Sources/PenguinCore/Support/URLScheme.swift:6`
-- 8 KB cap and allowed heights: `:32`, `:36` (uniformly 360–2160)
-- Parser, action check, unknown-vs-known parameters: `:41-147`
-- Fingerprint and live-job match used for de-duplication: `:150`, `:167`
-- Failure cases and user-facing messages: `:194`, `:207`
+- Request fields, clip range, `autoStart`, and `destinationFolder`: `Sources/PenguinCore/Support/URLScheme.swift:6`, `:16`, `:21`
+- 8 KB cap, allowed heights, destination length cap: `:45`, `:49`, `:54`
+- Parser, action check, unknown-vs-known parameters, `destination` and `auto` grammar: `:59-216` (`destination` at `:163`, `auto` at `:190`)
+- Fingerprint (excludes `autoStart`, includes resolved destination) and live-job match: `:225`, `:244`
+- Failure cases and user-facing messages: `:273`, `:286`
+- The auto-start gate itself: `Sources/PenguinCore/Services/DownloadManager.swift:343`
+  (`previewConfirmed: autoStart && settings.allowURLSchemeAutoDownload`); the
+  per-job destination is resolved through `Job.resolvedDestinationFolder`
+  (`Sources/PenguinCore/Models/Job.swift:304`)
 
 ## The path of one link
 
@@ -42,15 +53,23 @@ different quality.
    `com.penguin.Penguin.forwardedURL` and this copy quits
    (`:12-54`, `:82`).
 3. `AppState.handleURLScheme` rate-limits, suppresses an immediate repeat,
-   parses, and finds an identical live job (`AppState.swift:258`, `:357`).
-   Identical live job → the window shows it instead of queueing twice.
+   parses, and finds an identical live job (`AppState.swift:330`, `:382`).
+   Identical live job → the window shows it instead of queueing twice — unless
+   the repeat carries `auto=1` (and Settings allows it), which confirms a
+   parked preview or lets `reconcileIncomingLink` confirm it when it parks.
 4. A new request is enqueued with `mode`, `preset`, `maxHeight`,
-   `audioFormat`, and `clip` (`:308-355`); the manager probes and parks it at
-   `awaitingConfirmation`.
+   `audioFormat`, `clip`, `autoStart`, and `destinationFolder` (stored on the
+   job; collection children and retries inherit it); the manager probes and
+   parks it at `awaitingConfirmation` — except an allowed auto-start job,
+   whose `previewConfirmed` is set at enqueue so it flows straight past the
+   preview (but not past the collection/duplicate/low-disk gates that follow
+   it).
 5. `URLSchemeWindowController` opens `IncomingLinkView`, which hosts the same
    `PendingCard` the popover uses (`WindowControllers.swift:69`,
    `IncomingLinkView.swift:7`, `JobViews.swift:8`). Confirming or cancelling
-   closes the window; the queue carries on.
+   closes the window; the queue carries on. An auto-start job opens no window
+   for its skipped preview; the window still appears for a gate it cannot skip
+   or for a probing/download failure.
 
 ## Connected to
 
@@ -71,6 +90,8 @@ different quality.
 | Surface | Role |
 |---|---|
 | `penguin://download` | one link per invocation; `url` required |
+| `auto=1` | skip the preview, only when the Settings opt-in is on; never skips collection/duplicate/low-disk gates |
+| `destination=` | absolute or `~/…` folder for this job (created if missing); shown in the preview; unattended only under the auto opt-in |
 | Review window | same preview card; the consent gate for an untrusted scheme |
 | Queue | receives a normal job, so retry/duplicates/history behave identically |
 

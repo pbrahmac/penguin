@@ -369,6 +369,11 @@ struct SettingsView: View {
         SettingsSection(title: "General", subtitle: "Penguin lives in the menu bar.") {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Suggest links from the clipboard", isOn: binding(\.clipboardSuggestion))
+                Toggle("Let penguin:// links download without review", isOn: binding(\.allowURLSchemeAutoDownload))
+                Text("Only when a link carries auto=1. Any app on this Mac can open the scheme, so a script using it could start downloads without asking. Collections, duplicates, and low-disk warnings still pause for confirmation.")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Toggle("Notify when a download finishes", isOn: Binding(
                     get: { state.settings.notificationsEnabled },
                     set: { state.setNotificationPreference($0) }

@@ -176,6 +176,10 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
     /// A fixed timestamp range for a single video or its audio. Nil means the
     /// whole item. The range never changes once the download starts.
     public var clip: ClipRange?
+    /// An explicit download folder, set only by a `penguin://destination=`
+    /// link. Nil means the Settings destination is used at download time (so
+    /// changing Settings still affects ordinary queued jobs).
+    public var destinationFolder: String?
     public var state: JobState
     public var createdAt: Date
     public var updatedAt: Date
@@ -223,6 +227,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         maxHeight: Int? = 1080,
         audioFormat: AudioFormat = .m4a,
         clip: ClipRange? = nil,
+        destinationFolder: String? = nil,
         state: JobState = .queued,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
@@ -262,6 +267,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         self.maxHeight = maxHeight
         self.audioFormat = audioFormat
         self.clip = clip
+        self.destinationFolder = destinationFolder
         self.state = state
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -293,6 +299,16 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         self.tempDirectoryName = tempDirectoryName ?? id.uuidString.lowercased()
     }
 
+    /// The folder this job downloads to: its explicit destination when a
+    /// link set one, otherwise the current Settings destination.
+    public func resolvedDestinationFolder(settings: Settings) -> String {
+        destinationFolder ?? settings.destinationFolder
+    }
+
+    public func resolvedDestinationURL(settings: Settings) -> URL {
+        URL(fileURLWithPath: resolvedDestinationFolder(settings: settings), isDirectory: true)
+    }
+
     public var displayTitle: String {
         if let title, !title.isEmpty { return title }
         if let host = URLComponents(string: urlString)?.host { return host }
@@ -302,7 +318,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
     public var isCollectionItem: Bool { kind == .collectionItem }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentID, urlString, kind, mode, preset, maxHeight, audioFormat, clip, state
+        case id, parentID, urlString, kind, mode, preset, maxHeight, audioFormat, clip, destinationFolder, state
         case createdAt, updatedAt, startedAt, finishedAt, title, uploader, duration
         case thumbnailURLString, mediaID, extractor, webpageURLString, estimatedBytes
         case progress, outputPath, outputContainer, videoCodec, audioCodec, outputFileBytes
@@ -321,6 +337,7 @@ public struct Job: Identifiable, Codable, Sendable, Equatable {
         maxHeight = try container.decodeIfPresent(Int.self, forKey: .maxHeight)
         audioFormat = try container.decodeIfPresent(AudioFormat.self, forKey: .audioFormat) ?? .m4a
         clip = try container.decodeIfPresent(ClipRange.self, forKey: .clip)
+        destinationFolder = try container.decodeIfPresent(String.self, forKey: .destinationFolder)
         state = try container.decodeIfPresent(JobState.self, forKey: .state) ?? .queued
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()

@@ -4,8 +4,8 @@ cluster: app
 universe: live
 status: verified
 entity: Sources/PenguinCore/Models/Job.swift
-date: 2026-12-07
-branch: feature/clip-progress
+date: 2026-12-13
+branch: main
 ---
 
 # Job / JobState
@@ -20,7 +20,9 @@ an impossible state. Collection items are separate child jobs with their own
 temp directories and one aggregate parent, so a partial collection can be
 retried without re-probing everything. A clip range is copied onto the job, not
 kept in the view, so retry and relaunch can recreate the same cut; it is fixed
-once the run starts.
+once the run starts. A link-named download folder works the same way:
+`destinationFolder` lives on the job (nil = Settings folder at download time)
+so retries, auto-retries, and collection children inherit it.
 
 ## Shape
 
@@ -28,14 +30,14 @@ once the run starts.
 - Transition authority: `:53`
 - `cutting` stage: `:84`; it is indeterminate only while it has no fraction: `:119-121`
 - `CollectionPlan` and `PendingConfirmation`: `:131`, `:159`
-- `Job`: `:167`; `clip`: `:178`; `QueueEnvelope`: `:356`
+- `Job`: `:167`; `clip`: `:178`; `destinationFolder`: `:182` (resolved against Settings at `:304`); `QueueEnvelope`: `:373`
 - Transitions are funneled through `DownloadManager`: `Sources/PenguinCore/Services/DownloadManager.swift:1477`
 
 Citations: `Sources/PenguinCore/Models/Job.swift:9,53,167`
 
 ## Connected to
 
-- **owns:** `ProgressSnapshot`, temp directory name, collection plan, pending confirmation, clip range
+- **owns:** `ProgressSnapshot`, temp directory name, collection plan, pending confirmation, clip range, per-job destination folder
 - **owned-by:** `QueueEnvelope` persisted by [Store](../platform/Store.md)
 - **joins:** [DownloadManager](DownloadManager.md), [AppState](AppState.md), [ClipRange](ClipRange.md), history entries
 - **looks-like-but-is-not:** `HistoryEntry` — that is a finished record, not queue state

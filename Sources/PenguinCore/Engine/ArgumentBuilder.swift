@@ -64,7 +64,7 @@ public enum ArgumentBuilder {
 
         let jobTemp = paths.jobTempDirectory(name: job.tempDirectoryName)
         args += ["--paths", "temp:\(jobTemp.path)"]
-        args += ["--paths", "home:\(settings.destinationURL.path)"]
+        args += ["--paths", "home:\(job.resolvedDestinationFolder(settings: settings))"]
         args += ["-o", filenameTemplate(for: job.clip)]
         // Partials stay in the job temp directory, so a retry resumes them. The
         // final file is still moved into the destination folder by yt-dlp.

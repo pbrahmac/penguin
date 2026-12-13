@@ -19,8 +19,15 @@ this file says *what must stay true*. Moved here from the old `HANDOFF.md`.
 - `JobState.canTransition(to:)` is the authority on legal transitions; do not
   assign `state` directly outside `DownloadManager`.
 - A `penguin://` link is untrusted input. It may only enqueue a job and show the
-  preview; it never starts a download, and it never names a destination. The
-  preview is the consent gate.
+  preview. It may name a destination folder (`destination=`), stored on the
+  job — but the preview card shows that exact folder, so confirming the
+  preview is the consent step for it. The preview is the consent gate —
+  except that a link carrying `auto=1` skips the preview when (and only when)
+  the person enabled `Settings.allowURLSchemeAutoDownload`, which is also the
+  only way a link-named destination is used unattended. Even then it skips
+  only the preview: collection, duplicate, and low-disk confirmations still
+  park the job (`DownloadManager.enqueue` applies the gate, line
+  `previewConfirmed: autoStart && settings.allowURLSchemeAutoDownload`).
 
 ## Check
 

@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "(new folder)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(new folder)"
+          }
+        }
+      }
+    },
+    "0:00": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00"
+          }
+        }
+      }
+    },
     "About Penguin": {
       "localizations": {
         "en": {
@@ -71,6 +91,16 @@
         }
       }
     },
+    "Check Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Access"
+          }
+        }
+      }
+    },
     "Check Again": {
       "localizations": {
         "en": {
@@ -91,12 +121,22 @@
         }
       }
     },
-    "Check Now": {
+    "Check for Update": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check Now"
+            "value": "Check for Update"
+          }
+        }
+      }
+    },
+    "Checking the link…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the link…"
           }
         }
       }
@@ -131,6 +171,26 @@
         }
       }
     },
+    "Clip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clip"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
     "Download": {
       "localizations": {
         "en": {
@@ -161,12 +221,42 @@
         }
       }
     },
+    "Download the new version, then replace the app in Applications.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download the new version, then replace the app in Applications."
+          }
+        }
+      }
+    },
     "Downloaded files are not deleted. This only clears the list.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Downloaded files are not deleted. This only clears the list."
+          }
+        }
+      }
+    },
+    "Downloads an update in the background and installs it when Penguin quits. A running download is never interrupted.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads an update in the background and installs it when Penguin quits. A running download is never interrupted."
+          }
+        }
+      }
+    },
+    "end": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "end"
           }
         }
       }
@@ -241,12 +331,32 @@
         }
       }
     },
-    "macOS may ask for your login password when yt-dlp reads browser cookies.": {
+    "Install updates automatically": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS may ask for your login password when yt-dlp reads browser cookies."
+            "value": "Install updates automatically"
+          }
+        }
+      }
+    },
+    "Let penguin:// links download without review": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let penguin:// links download without review"
+          }
+        }
+      }
+    },
+    "Link received": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link received"
           }
         }
       }
@@ -311,6 +421,26 @@
         }
       }
     },
+    "Notify when a Penguin update is available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notify when a Penguin update is available"
+          }
+        }
+      }
+    },
+    "Only when a link carries auto=1. Any app on this Mac can open the scheme, so a script using it could start downloads without asking. Collections, duplicates, and low-disk warnings still pause for confirmation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only when a link carries auto=1. Any app on this Mac can open the scheme, so a script using it could start downloads without asking. Collections, duplicates, and low-disk warnings still pause for confirmation."
+          }
+        }
+      }
+    },
     "Open Folder": {
       "localizations": {
         "en": {
@@ -327,6 +457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Penguin at login"
+          }
+        }
+      }
+    },
+    "Partial downloads": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial downloads"
           }
         }
       }
@@ -431,6 +571,16 @@
         }
       }
     },
+    "Re-scan after installing, moving, or removing a tool.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-scan after installing, moving, or removing a tool."
+          }
+        }
+      }
+    },
     "Ready when you are": {
       "localizations": {
         "en": {
@@ -477,6 +627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retry"
+          }
+        }
+      }
+    },
+    "Review it before anything downloads.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review it before anything downloads."
           }
         }
       }
@@ -541,6 +701,26 @@
         }
       }
     },
+    "Time formats: 90, 1:30, or 0:01:30.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time formats: 90, 1:30, or 0:01:30."
+          }
+        }
+      }
+    },
+    "to": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "to"
+          }
+        }
+      }
+    },
     "Up to": {
       "localizations": {
         "en": {
@@ -571,12 +751,12 @@
         }
       }
     },
-    "Yab must be installed and running in Chromium mode for its cookies to be available. WebKit-tab sign-ins are not visible.": {
+    "Yab must be installed and running in Chromium mode for its cookies to be available. WebKit-tab sign-ins are not visible. macOS asks once for permission to read Yab’s key; choose “Always Allow”.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yab must be installed and running in Chromium mode for its cookies to be available. WebKit-tab sign-ins are not visible."
+            "value": "Yab must be installed and running in Chromium mode for its cookies to be available. WebKit-tab sign-ins are not visible. macOS asks once for permission to read Yab’s key; choose “Always Allow”."
           }
         }
       }

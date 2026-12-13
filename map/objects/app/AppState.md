@@ -4,7 +4,7 @@ cluster: app
 universe: live
 status: verified
 entity: Sources/Penguin/App/AppState.swift
-date: 2026-12-07
+date: 2026-12-13
 branch: main
 ---
 
@@ -23,21 +23,26 @@ and Keychain checks live in one place instead of in views.
 `penguin://` links enter through the same object (`handleURLScheme`), because
 they are just another intent: parse, de-duplicate, enqueue, show a preview. The
 link adds presentation state (the review window's error/status) but no second
-path into the manager.
+path into the manager. One presentation exception: an `auto=1` link with the
+Settings opt-in enqueues silently (no review window) and is tracked in
+`incomingLinkAutoStart` so `reconcileIncomingLink` can still surface a gate or
+failure in the window; the manager, not AppState, enforces the opt-in. A
+`destination=` folder is passed through to `enqueue` unchanged — the preview
+card renders it from the job, so a non-auto link's consent covers it.
 
 ## Shape
 
 - Class and snapshot field: `Sources/Penguin/App/AppState.swift:12`, `:15`
-- Observes the manager: `:165`
-- Menu-bar progress and accessibility: `:116`, `:121`
-- Intent methods: `:257` submit, `:460` collection confirm, `:465` preview confirm with an optional clip, `:506` retry
-- Notification actions: `:227`
-- URL scheme: `:316` handle a link, `:350` clear the review window
-- Settings mutation and tool overrides: `:546`, `:658`, `:679`
-- Yab access and diagnostics: `:691`, `:695`, `:744`
-- Windows: `:767` settings, `:771` history
+- Observes the manager: `:171`
+- Menu-bar progress and accessibility: `:106`, `:127`
+- Intent methods: `:270` submit, `:536` collection confirm, `:541` preview confirm with an optional clip, `:582` retry
+- Notification actions: `:240`
+- URL scheme: `:330` handle a link, `:382` accept (auto-start gate for the window), `:469` reconcile, `:365` clear the review window
+- Settings mutation and tool overrides: `:622`, `:734`, `:755`
+- Yab access and diagnostics: `:767`, `:771`, `:804`
+- Windows: `:843` settings, `:847` history
 
-Citations: `Sources/Penguin/App/AppState.swift:12,116,165,257`
+Citations: `Sources/Penguin/App/AppState.swift:12,106,171,270`
 
 ## Connected to
 
