@@ -6,7 +6,7 @@ holds the factory reference and the checks that stop a run.
 Branch: `feature/sparkle-updates` (from `main` @ `373d369`)
 Started: 2026-12-02
 Plan: [_shared/spec.md](_shared/spec.md) (revision 3)
-Released: `v0.2.4`, marked Latest on GitHub; the moving `latest` tag points at the same commit.
+Released: `v0.3.0`, marked Latest on GitHub; the moving `latest` tag points at the same commit.
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked/externally limited
 
@@ -176,6 +176,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - `open "penguin://download?url=…&mode=video&preset=best&maxHeight=720&start=10&end=20"` against a running dev build opened the review window on the probed preview with the range stored on the job; repeating it added nothing; a `file:` target opened an error window and left the queue unchanged.
 - Phase 12 live check: with the Settings opt-in on (cookies temporarily set to none in a backed-up settings file; the ad-hoc build lacks the Full Disk Access the installed build has), `open "penguin://download?url=https%3A%2F%2Farchive.org%2Fdetails%2FBigBuckBunny_124&mode=audio&audioFormat=mp3&auto=1"` against a fresh `dist` build downloaded end to end with no review window — job `previewConfirmed`, MP3 saved to the destination. Settings, queue, and history were restored from backup afterward and the installed app relaunched.
 - Phase 13 live check: same setup, with `destination=` pointing at a not-yet-existing temp folder while Settings still said `~/Downloads` — the job downloaded unattended into the created folder and `~/Downloads` was unchanged (verified by directory listing diff). State restored and installed app relaunched as above.
+- `v0.3.0` (build 10) is published on GitHub as the **Latest** release (PR #11, CI green) with a DMG, checksum, notices, Sparkle zip and deltas (builds 6–9), and signed appcast; the `latest` git tag points at the same merge commit and `releases/latest/download/appcast.xml` serves the feed (enclosure and asset URLs verified returning 200).
 - `_tools/make-update-archive.sh` + `_tools/make-appcast.sh` produced a signed `appcast.xml` (`sparkle:edSignature`) from the built app using the Keychain key; the app launches and quits cleanly with Sparkle configured.
 
 ## Known gaps / follow-ups
