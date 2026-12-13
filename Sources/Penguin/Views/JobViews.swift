@@ -24,6 +24,43 @@ struct PendingCard: View {
     }
 }
 
+// MARK: - Destination
+
+/// Shown when a job carries an explicit `destination=` folder from a
+/// `penguin://` link. The preview is the consent step for a link-named
+/// folder, so the exact path must be visible before confirming.
+private struct DestinationRow: View {
+    let folder: String
+
+    var body: some View {
+        let exists = FileManager.default.fileExists(atPath: folder)
+        HStack(spacing: 5) {
+            Image(systemName: "folder")
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+            Text(displayPath)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if !exists {
+                Text("(new folder)")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityLabel("Download folder: \(folder)\(exists ? "" : ", will be created")")
+    }
+
+    private var displayPath: String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if folder == home { return "~" }
+        if folder.hasPrefix(home + "/") { return "~" + String(folder.dropFirst(home.count)) }
+        return folder
+    }
+}
+
 // MARK: - Preview
 
 struct PreviewCard: View {
@@ -53,6 +90,10 @@ struct PreviewCard: View {
                     metadataLine
                 }
                 Spacer(minLength: 0)
+            }
+
+            if let destination = job.destinationFolder {
+                DestinationRow(folder: destination)
             }
 
             options
@@ -357,6 +398,10 @@ struct CollectionConfirmCard: View {
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+            }
+
+            if let destination = job.destinationFolder {
+                DestinationRow(folder: destination)
             }
 
             HStack(spacing: 8) {

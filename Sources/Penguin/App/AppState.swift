@@ -29,10 +29,16 @@ final class AppState {
 
     /// Presentation state for the window a `penguin://` link opens. The link
     /// only enqueues a job; the window repeats the ordinary preview, which
-    /// remains the consent gate.
+    /// remains the consent gate — unless the link carried `auto=1` and the
+    /// person opted in (see `incomingLinkAutoStart`).
     private(set) var incomingLinkError: String?
     private(set) var incomingLinkStatus: String?
     private(set) var incomingLinkJobID: UUID?
+    /// The tracked link asked to auto-start and Settings allows it. Such a
+    /// job never opens the review window for its preview; it may still open
+    /// it for a gate auto-start does not skip (collection, duplicate,
+    /// low disk) or to report a failure.
+    @ObservationIgnored private var incomingLinkAutoStart = false
 
     @ObservationIgnored var manager: DownloadManager?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
@@ -201,7 +207,14 @@ final class AppState {
                     ? "\(finished.completedItems) of \(finished.completedItems + finished.failedItems) items downloaded."
                     : "All \(finished.completedItems) items downloaded."
             } else {
-                body = "Saved to \(settings.destinationURL.lastPathComponent)."
+                let savedFolder: String
+                if let outputPath = finished.job.outputPath {
+                    let parent = URL(fileURLWithPath: outputPath).deletingLastPathComponent().lastPathComponent
+                    savedFolder = parent.isEmpty ? settings.destinationURL.lastPathComponent : parent
+                } else {
+                    savedFolder = settings.destinationURL.lastPathComponent
+                }
+                body = "Saved to \(savedFolder)."
             }
             NotificationService.shared.notify(
                 title: finished.title,
@@ -310,9 +323,10 @@ final class AppState {
     // MARK: - URL scheme
 
     /// Entry point for `penguin://download` links, called from the app delegate.
-    /// Any local app can open this scheme, so nothing here starts a download:
-    /// the link only enqueues a job and shows the ordinary preview, which stays
-    /// the consent gate.
+    /// Any local app can open this scheme, so a link normally only enqueues a
+    /// job and shows the ordinary preview, which stays the consent gate. The
+    /// one exception: a link with `auto=1` skips the preview when the person
+    /// enabled auto-download for links in Settings (see `acceptSchemeRequest`).
     func handleURLScheme(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let now = Date()
@@ -336,6 +350,7 @@ final class AppState {
         incomingLinkError = nil
         incomingLinkStatus = nil
         incomingLinkJobID = nil
+        incomingLinkAutoStart = false
 
         switch URLSchemeRequest.parse(text) {
         case .failure(let failure):
@@ -352,6 +367,7 @@ final class AppState {
         incomingLinkJobID = nil
         incomingLinkError = nil
         incomingLinkStatus = nil
+        incomingLinkAutoStart = false
     }
 
     private func acceptDeferredSchemeRequests() {
@@ -369,20 +385,44 @@ final class AppState {
             return
         }
 
+        // `auto=1` only counts when the person opted in in Settings. The
+        // manager re-applies the same gate at enqueue; this local copy drives
+        // the window, so a disallowed auto link is indistinguishable from a
+        // plain link.
+        let autoStart = request.autoStart && settings.allowURLSchemeAutoDownload
+
         if let existing = matchingJob(for: request) {
             incomingLinkJobID = existing.id
+            incomingLinkAutoStart = autoStart
             incomingLinkError = nil
-            incomingLinkStatus = existing.state == .awaitingConfirmation
-                ? nil
-                : "That link is already in Penguin."
-            presentIncomingLinkWindow()
+            if autoStart {
+                incomingLinkStatus = nil
+                if existing.state == .awaitingConfirmation && existing.pendingConfirmation == .preview {
+                    // Already probed and parked at its preview: confirm it
+                    // instead of showing the window. A job still probing is
+                    // confirmed by reconcileIncomingLink when it parks; a job
+                    // parked for a collection/duplicate/low-disk gate still
+                    // opens the window below.
+                    Task { await manager.confirmPreview(jobID: existing.id, clip: existing.clip) }
+                } else if existing.state == .awaitingConfirmation {
+                    presentIncomingLinkWindow()
+                }
+            } else {
+                incomingLinkStatus = existing.state == .awaitingConfirmation
+                    ? nil
+                    : "That link is already in Penguin."
+                presentIncomingLinkWindow()
+            }
             return
         }
 
         incomingLinkJobID = nil
+        incomingLinkAutoStart = autoStart
         incomingLinkError = nil
         incomingLinkStatus = nil
-        presentIncomingLinkWindow()
+        if !autoStart {
+            presentIncomingLinkWindow()
+        }
 
         Task {
             do {
@@ -392,17 +432,21 @@ final class AppState {
                     preset: request.preset,
                     maxHeight: request.maxHeight,
                     audioFormat: request.audioFormat,
-                    clip: request.clip
+                    clip: request.clip,
+                    autoStart: request.autoStart,
+                    destinationFolder: request.destinationFolder
                 )
                 incomingLinkJobID = jobID
                 snapshot = await manager.snapshot()
                 reconcileIncomingLink()
             } catch let error as ManagerError {
                 incomingLinkJobID = nil
+                incomingLinkAutoStart = false
                 incomingLinkError = error.message
                 presentIncomingLinkWindow()
             } catch {
                 incomingLinkJobID = nil
+                incomingLinkAutoStart = false
                 incomingLinkError = error.localizedDescription
                 presentIncomingLinkWindow()
             }
@@ -419,18 +463,49 @@ final class AppState {
     /// The link window opens as soon as a link arrives and then follows that one
     /// job: it shows the preview once probing finishes, or the failure if the
     /// link cannot be prepared. A status message ("already in Penguin") speaks
-    /// for itself and is not replaced by later snapshots.
+    /// for itself and is not replaced by later snapshots. An auto-start job
+    /// follows the same path silently: no window for the preview it skipped,
+    /// but the window still appears for a gate it cannot skip or a failure.
     private func reconcileIncomingLink() {
         guard incomingLinkStatus == nil,
               let jobID = incomingLinkJobID,
               let job = snapshot.jobs.first(where: { $0.id == jobID }) else { return }
 
         if job.state == .awaitingConfirmation {
+            if incomingLinkAutoStart, job.pendingConfirmation == .preview {
+                // An auto repeat of a link whose job was queued without the
+                // flag: confirm the parked preview instead of opening the
+                // review window. The manager ignores this if the job has
+                // already moved on.
+                Task { await manager?.confirmPreview(jobID: job.id, clip: job.clip) }
+                return
+            }
+            // Ordinary preview, or a gate auto-start never skips
+            // (collection, duplicate, low disk): show the card for a decision.
             incomingLinkError = nil
             incomingLinkStatus = nil
             presentIncomingLinkWindow()
             return
         }
+
+        if incomingLinkAutoStart {
+            switch job.state {
+            case .completed, .completedWithFailures, .cancelled:
+                // Downloaded (or cancelled from the popover) with no window
+                // ever shown; just stop tracking it.
+                clearIncomingLink()
+            case .failed, .interrupted:
+                incomingLinkJobID = nil
+                incomingLinkAutoStart = false
+                incomingLinkStatus = nil
+                incomingLinkError = job.error?.message ?? "That link didn’t reach the preview."
+                presentIncomingLinkWindow()
+            default:
+                break // Probing/queued/downloading: still in flight, stay silent.
+            }
+            return
+        }
+
         guard job.state.isTerminal else { return }
 
         incomingLinkJobID = nil
@@ -441,6 +516,7 @@ final class AppState {
 
     private func showIncomingLinkMessage(_ message: String, isError: Bool) {
         incomingLinkJobID = nil
+        incomingLinkAutoStart = false
         incomingLinkError = isError ? message : nil
         incomingLinkStatus = isError ? nil : message
         presentIncomingLinkWindow()
@@ -813,7 +889,7 @@ final class AppState {
 
 enum AppInfo {
     static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.4"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
     }
 
     static var buildNumber: String {

@@ -12,7 +12,7 @@ Penguin makes common media downloads easier to start and monitor without replaci
 - A preview of what you are about to download (title, thumbnail, duration, estimated size) before anything starts.
 - Video and audio downloads. The default video preset is **Compatible, up to 1080p**: H.264 video and AAC audio in an MP4 that plays in QuickTime and on your other Apple devices.
 - **Clip downloads:** for a single video or its audio, turn on **Clip** in the preview card and enter a start and end time (`90`, `1:30`, or `0:01:30`) to download only that range. The cut is frame-accurate, the range is shown in the queue and in history, and the preview clamps an end past the video’s duration.
-- **Automation:** a script, Shortcut, or another app can hand Penguin a `penguin://download` link. Penguin opens the normal preview for you to confirm; it never starts downloading on its own.
+- **Automation:** a script, Shortcut, or another app can hand Penguin a `penguin://download` link. Penguin opens the normal preview for you to confirm; it never starts downloading on its own — unless you turn on **Let penguin:// links download without review** in Settings and the link carries `auto=1`.
 - A serial queue with progress and cancellation.
 - Resumable downloads: partial files stay in Penguin's cache, so a retry or relaunch continues where it stopped. Only a finished, verified file is moved into your destination folder. A clipped download keeps its range across retries but restarts that range, because the bundled ffmpeg downloader cannot resume its partial output.
 - Recent-download history that removes entries whose file you deleted from disk.
@@ -76,6 +76,12 @@ open "penguin://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daqz-KE-
 
 # Compatible MP4 capped at 720p, only 12:30–18:00
 open "penguin://download?url=https%3A%2F%2Fexample.com%2Ftalk&mode=video&preset=compatible&maxHeight=720&start=12:30&end=18:00"
+
+# Skip the review window and start downloading at once (see auto below)
+open "penguin://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daqz-KE-bpKQ&mode=audio&audioFormat=mp3&auto=1"
+
+# Save into a specific folder instead of the one in Settings (see destination below)
+open "penguin://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daqz-KE-bpKQ&mode=video&destination=%7E%2FMovies%2FAnimals"
 ```
 
 In AppleScript: `open location "penguin://download?url=…"`. In Shortcuts, use **Open URLs**.
@@ -88,10 +94,14 @@ In AppleScript: `open location "penguin://download?url=…"`. In Shortcuts, use 
 | `maxHeight` | `360`, `480`, `720`, `1080`, `1440`, `2160` | Your saved cap |
 | `audioFormat` | `m4a`, `mp3`, `opus`, `flac`, `original` | Your saved format |
 | `start`, `end` | `ss`, `mm:ss`, or `hh:mm:ss` (optional milliseconds) | Whole item |
+| `auto` | `1`, `true`, `yes`, or a bare `auto` to skip the preview; `0`, `false`, `no` to not | Ask first (review window) |
+| `destination` | Percent-encoded absolute path, or `~/…` | The folder in Settings |
 
 - Penguin **enqueues the link and opens a review window with the normal preview**; it does not start downloading. Any app on your Mac can open the scheme, so confirming the preview is the consent step.
+- `auto=1` skips that review window and starts downloading after the link checks out — **only if** you have turned on **Let penguin:// links download without review** in Settings. The setting is off by default, and with it off `auto` is ignored and the review window opens as usual. Even with it on, `auto` skips only the preview: a playlist/collection, a duplicate of something already downloaded, and a low-disk-space warning still pause for your confirmation. Leave the setting off unless your own scripts need unattended downloads, since any app on your Mac can open the scheme.
+- `destination=` saves into that folder instead of the Settings folder. The preview card shows the exact folder before you confirm, and the folder is created if it does not exist yet. Relative paths are rejected; use an absolute path or `~/…`. The choice sticks to the job (collection items and retries save there too) and is part of what makes a link “the same” for duplicate purposes. Combined with `auto=1`, a link-named folder is used unattended only when the Settings opt-in above is on; otherwise the preview shows it for confirmation as usual.
 - Unknown parameters are ignored so newer links keep working. A known parameter with an invalid value is rejected with a message instead of silently falling back to a different quality.
-- Only `http` and `https` targets are accepted. There is no destination parameter; downloads go to the folder in Settings.
+- Only `http` and `https` targets are accepted. Without `destination=`, downloads go to the folder in Settings.
 - Repeating the same link while its job is still in Penguin does not add it twice. Once that job finishes, the same link is a new download. A burst of links is rate-limited so a stuck script cannot flood the queue.
 - If Penguin is already running, the link goes to the running copy and is queued exactly once.
 

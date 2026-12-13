@@ -331,6 +331,192 @@ struct DownloadManagerIntegrationTests {
         #expect(completed.state == .completed, "Download Again re-prompted or stalled")
     }
 
+    // MARK: - Auto-start (penguin:// auto=1)
+
+    @Test func autoStartDownloadsWithoutPreviewWhenAllowedInSettings() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager(settings: env.settings(allowingAutoDownload: true))
+
+        let jobID = try await manager.enqueue(
+            url: "https://example.com/watch?v=abc",
+            mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a,
+            autoStart: true
+        )
+
+        // No confirm call anywhere: the job goes from probing to downloading
+        // and completes on its own. (waitForJob polls; a parked preview would
+        // time out here instead of completing.)
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "state was \(completed.state): \(completed.error?.message ?? "")")
+        #expect(completed.previewConfirmed)
+        #expect(completed.outputPath != nil)
+    }
+
+    @Test func autoStartStillShowsPreviewWhenSettingsDisallowIt() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+
+        let jobID = try await manager.enqueue(
+            url: "https://example.com/watch?v=abc",
+            mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a,
+            autoStart: true
+        )
+
+        let preview = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.state == .awaitingConfirmation && $0.pendingConfirmation == .preview
+        }
+        #expect(!preview.previewConfirmed)
+    }
+
+    @Test func autoStartDoesNotSkipCollectionConfirmation() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager(settings: env.settings(allowingAutoDownload: true))
+
+        let jobID = try await manager.enqueue(
+            url: "https://example.com/playlist?list=PL1",
+            mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a,
+            autoStart: true
+        )
+
+        let pending = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.state == .awaitingConfirmation && $0.pendingConfirmation == .collection
+        }
+        #expect(pending.collection?.detectedEntryCount == 3)
+    }
+
+    @Test func autoStartDoesNotSkipDuplicateConfirmation() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager(settings: env.settings(allowingAutoDownload: true))
+        let url = "https://example.com/watch?v=abc"
+
+        let firstID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a,
+            autoStart: true
+        )
+        _ = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == firstID && $0.state.isTerminal
+        }
+
+        let secondID = try await manager.enqueue(
+            url: url, mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a,
+            autoStart: true
+        )
+        let duplicate = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == secondID && $0.state == .awaitingConfirmation && $0.pendingConfirmation == .duplicate
+        }
+        #expect(duplicate.previewConfirmed)
+    }
+
+    // MARK: - Link destination
+
+    @Test func downloadsIntoLinkSpecifiedFolderAndRetryKeepsIt() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let custom = env.root.appendingPathComponent("CustomClips", isDirectory: true)
+
+        let jobID = try await manager.enqueue(
+            url: "https://example.com/watch?v=abc",
+            mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a,
+            destinationFolder: custom.path
+        )
+        let preview = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.pendingConfirmation == .preview
+        }
+        #expect(preview.destinationFolder == custom.path)
+
+        await manager.confirm(jobID: preview.id)
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "state was \(completed.state): \(completed.error?.message ?? "")")
+        let output = try #require(completed.outputPath)
+        #expect(output.hasPrefix(custom.path + "/"))
+        #expect(FileManager.default.fileExists(atPath: output))
+        #expect(!output.hasPrefix(env.destination.path + "/"))
+
+        let retryID = try #require(await manager.retry(jobID: jobID))
+        let retryPreview = try await env.waitForJob(manager, timeout: .seconds(10)) {
+            $0.id == retryID && $0.pendingConfirmation == .preview
+        }
+        #expect(retryPreview.destinationFolder == custom.path)
+    }
+
+    @Test func autoStartDownloadsIntoLinkSpecifiedFolderWithoutPreview() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager(settings: env.settings(allowingAutoDownload: true))
+        let custom = env.root.appendingPathComponent("AutoClips", isDirectory: true)
+
+        let jobID = try await manager.enqueue(
+            url: "https://example.com/watch?v=abc",
+            mode: .video, preset: .compatible, maxHeight: 720, audioFormat: .m4a,
+            autoStart: true,
+            destinationFolder: custom.path
+        )
+
+        let completed = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.state.isTerminal
+        }
+        #expect(completed.state == .completed, "state was \(completed.state): \(completed.error?.message ?? "")")
+        #expect(completed.previewConfirmed)
+        let output = try #require(completed.outputPath)
+        #expect(output.hasPrefix(custom.path + "/"))
+    }
+
+    @Test func destinationThatIsAFileIsRejectedAtEnqueue() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let file = env.root.appendingPathComponent("not-a-folder")
+        try Data("x".utf8).write(to: file)
+
+        do {
+            _ = try await manager.enqueue(
+                url: "https://example.com/watch?v=abc",
+                destinationFolder: file.path
+            )
+            Issue.record("Expected enqueue to reject a destination that is a file")
+        } catch let error as ManagerError {
+            #expect(error == .notAllowed("That destination is a file, not a folder."))
+        }
+    }
+
+    @Test func collectionChildrenKeepLinkSpecifiedFolder() async throws {
+        let env = try FakeEnvironment()
+        defer { env.cleanup() }
+        let manager = await env.openManager()
+        let custom = env.root.appendingPathComponent("PlaylistClips", isDirectory: true)
+
+        let jobID = try await manager.enqueue(
+            url: "https://example.com/playlist?list=PL1",
+            mode: .video, preset: .compatible, maxHeight: 1080, audioFormat: .m4a,
+            destinationFolder: custom.path
+        )
+        let pending = try await env.waitForJob(manager, timeout: .seconds(20)) {
+            $0.id == jobID && $0.state == .awaitingConfirmation && $0.pendingConfirmation == .collection
+        }
+        #expect(pending.destinationFolder == custom.path)
+
+        await manager.confirm(jobID: pending.id, collectionLimit: 2)
+        let parent = try await env.waitForJob(manager, timeout: .seconds(30)) {
+            $0.id == pending.id && $0.state.isTerminal
+        }
+        #expect(parent.state == .completed)
+
+        let snapshot = await manager.snapshot()
+        let children = snapshot.children(of: pending.id)
+        #expect(children.count == 2)
+        #expect(children.allSatisfy { $0.destinationFolder == custom.path })
+        #expect(children.allSatisfy { $0.outputPath?.hasPrefix(custom.path + "/") == true })
+    }
+
     // MARK: - Cancellation
 
     @Test func cancellationStopsProcessAndMarksJobCancelled() async throws {
@@ -433,10 +619,16 @@ private struct FakeEnvironment {
         settings = Settings(destinationFolder: destination.path, cookieMode: .none)
     }
 
-    func openManager() async -> DownloadManager {
+    func openManager(settings override: Settings? = nil) async -> DownloadManager {
         let manager = await DownloadManager.open(paths: paths, toolsDirectory: tools)
-        await manager.setSettings(settings)
+        await manager.setSettings(override ?? settings)
         return manager
+    }
+
+    func settings(allowingAutoDownload allowed: Bool) -> Settings {
+        var changed = settings
+        changed.allowURLSchemeAutoDownload = allowed
+        return changed
     }
 
     func waitForJob(

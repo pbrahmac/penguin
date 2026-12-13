@@ -14,6 +14,11 @@ public struct Settings: Codable, Sendable, Equatable {
     public var browserCookies: BrowserCookieSelection
     public var yabSpaceID: String?
     public var clipboardSuggestion: Bool
+    /// Honors the `auto=1` parameter on `penguin://` links, letting them skip
+    /// the preview and start downloading. Off by default: any local app can
+    /// open the scheme, so the preview stays the consent gate until the
+    /// person opts in here.
+    public var allowURLSchemeAutoDownload: Bool
     public var notificationsEnabled: Bool
     public var notifyForUpdates: Bool
     public var launchAtLogin: Bool
@@ -37,6 +42,7 @@ public struct Settings: Codable, Sendable, Equatable {
         browserCookies: BrowserCookieSelection = BrowserCookieSelection(),
         yabSpaceID: String? = nil,
         clipboardSuggestion: Bool = true,
+        allowURLSchemeAutoDownload: Bool = false,
         notificationsEnabled: Bool = false,
         notifyForUpdates: Bool = true,
         launchAtLogin: Bool = false,
@@ -57,6 +63,7 @@ public struct Settings: Codable, Sendable, Equatable {
         self.browserCookies = browserCookies
         self.yabSpaceID = yabSpaceID
         self.clipboardSuggestion = clipboardSuggestion
+        self.allowURLSchemeAutoDownload = allowURLSchemeAutoDownload
         self.notificationsEnabled = notificationsEnabled
         self.notifyForUpdates = notifyForUpdates
         self.launchAtLogin = launchAtLogin
@@ -83,7 +90,7 @@ public struct Settings: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case destinationFolder, mediaMode, videoPreset, maxHeight, audioFormat, cookieMode
-        case manualCookieFile, browserCookies, yabSpaceID, clipboardSuggestion, notificationsEnabled
+        case manualCookieFile, browserCookies, yabSpaceID, clipboardSuggestion, allowURLSchemeAutoDownload, notificationsEnabled
         case notifyForUpdates, launchAtLogin, automaticUpdateChecks, automaticallyInstallUpdates, proxyMode, manualProxy, rateLimit, toolOverrides
     }
 
@@ -100,6 +107,7 @@ public struct Settings: Codable, Sendable, Equatable {
         browserCookies = try container.decodeIfPresent(BrowserCookieSelection.self, forKey: .browserCookies) ?? defaults.browserCookies
         yabSpaceID = try container.decodeIfPresent(String.self, forKey: .yabSpaceID)
         clipboardSuggestion = try container.decodeIfPresent(Bool.self, forKey: .clipboardSuggestion) ?? defaults.clipboardSuggestion
+        allowURLSchemeAutoDownload = try container.decodeIfPresent(Bool.self, forKey: .allowURLSchemeAutoDownload) ?? defaults.allowURLSchemeAutoDownload
         notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? defaults.notificationsEnabled
         notifyForUpdates = try container.decodeIfPresent(Bool.self, forKey: .notifyForUpdates) ?? defaults.notifyForUpdates
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? defaults.launchAtLogin
