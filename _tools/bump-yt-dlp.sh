@@ -9,6 +9,9 @@
 # CI runs this on a schedule and opens a pull request when it changes anything.
 # The canary test (PENGUIN_REAL_DOWNLOAD=1) is part of the normal test run only
 # when explicitly enabled; CI sets it to catch output-template drift.
+#
+# Set GH_TOKEN or GITHUB_TOKEN to authenticate the GitHub API request and avoid
+# the low unauthenticated rate limit on shared CI runner IPs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,8 +29,18 @@ for arg in "$@"; do
 done
 
 API_URL="https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 echo "▸ Asking GitHub for the latest yt-dlp release"
-RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$API_URL")"
+if [[ -n "$TOKEN" ]]; then
+  CURL_ARGS=(-fsSL --retry 3 -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $TOKEN")
+else
+  CURL_ARGS=(-fsSL --retry 3 -H 'Accept: application/vnd.github+json')
+fi
+if ! RELEASE_JSON="$(curl "${CURL_ARGS[@]}" "$API_URL")"; then
+  echo "error: could not fetch the latest yt-dlp release from the GitHub API." >&2
+  echo "       If this is a 403, set GH_TOKEN to authenticate and avoid rate limits." >&2
+  exit 1
+fi
 TAG="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<<"$RELEASE_JSON")"
 ASSET_URL="$(python3 -c '
 import json, sys
@@ -56,7 +69,7 @@ echo "  latest:  $TAG"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 echo "▸ Downloading $ASSET_URL"
-curl -fsSL "$ASSET_URL" -o "$TMP/yt-dlp_macos.zip"
+curl -fsSL --retry 3 "$ASSET_URL" -o "$TMP/yt-dlp_macos.zip"
 SHA="$(shasum -a 256 "$TMP/yt-dlp_macos.zip" | awk '{print $1}')"
 
 python3 - "$MANIFEST" "$TAG" "$ASSET_URL" "$SHA" "$APPLY" <<'PY'

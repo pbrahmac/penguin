@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Check and apply the bump
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./_tools/bump-yt-dlp.sh --apply
 
       - name: Commit the change
