@@ -16,37 +16,227 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
 
       - name: Check and apply the bump
+        id: bump
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./_tools/bump-yt-dlp.sh --apply
-
-      - name: Commit the change
-        id: commit
         run: |
+          ./_tools/bump-yt-dlp.sh --apply
           if git diff --quiet Tools/manifest.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "✓ yt-dlp is current; no release needed"
             exit 0
           fi
           version="$(python3 -c 'import json; print(json.load(open("Tools/manifest.json"))["artifacts"]["ytDlp"]["version"])')"
-          git config user.name "penguin-bot"
-          git config user.email "penguin-bot@users.noreply.github.com"
-          git checkout -b "bump-yt-dlp-$version"
-          git add Tools/manifest.json Package.resolved
-          git commit -m "Bump yt-dlp to $version"
-          git push -u origin "bump-yt-dlp-$version"
           echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "ytdlp_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Choose release mode
+        id: mode
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$SPARKLE_PRIVATE_KEY" ]]; then
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+            echo "::warning::SPARKLE_PRIVATE_KEY is not configured; opening a pull request instead of cutting a release."
+          fi
+
+      - name: Bump app version
+        id: version
+        if: steps.mode.outputs.mode == 'release'
+        run: |
+          version="$(_tools/bump-app-version.sh)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Install release tools
+        if: steps.mode.outputs.mode == 'release'
+        run: |
+          set -euo pipefail
+          # Sparkle 2.10.1 tools, matching Package.resolved.
+          curl -fsSL --retry 3 \
+            -o "$RUNNER_TEMP/Sparkle.tar.xz" \
+            https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle.tar.xz
+          echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $RUNNER_TEMP/Sparkle.tar.xz" \
+            | shasum -a 256 -c -
+          rm -rf Tools/sparkle
+          mkdir -p Tools/sparkle
+          tar -xf "$RUNNER_TEMP/Sparkle.tar.xz" -C Tools/sparkle
+          python3 -m venv "$RUNNER_TEMP/dmgbuild-venv"
+          "$RUNNER_TEMP/dmgbuild-venv/bin/python" -m pip install --quiet dmgbuild
+          echo "$RUNNER_TEMP/dmgbuild-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Build and package the release
+        if: steps.mode.outputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./_tools/fetch-tools.sh
+          ./_tools/verify-tools.sh
+          ./build.sh
+          ./_tools/make-dmg.sh
+          cp dist/Penguin.app/Contents/Resources/THIRD_PARTY_NOTICES.txt dist/
+
+          # Seed dist/sparkle with the previous release's archive and feed so
+          # Sparkle can emit a delta update when the previous assets exist.
+          mkdir -p dist/sparkle
+          if gh release view --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download --repo "$GITHUB_REPOSITORY" \
+              --dir dist/sparkle --pattern 'Penguin-*.zip' --pattern 'appcast.xml' || true
+          fi
+
+          ./_tools/make-update-archive.sh "$VERSION"
+          SPARKLE_BIN="$PWD/Tools/sparkle/bin" \
+            DOWNLOAD_URL_PREFIX="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/" \
+            ./_tools/make-appcast.sh dist/sparkle
+
+      - name: Publish the release
+        if: steps.mode.outputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          YTDLP_VERSION: ${{ steps.bump.outputs.ytdlp_version }}
+        run: |
+          set -euo pipefail
+          git config user.name "penguin-bot"
+          git config user.email "penguin-bot@users.noreply.github.com"
+          git add Tools/manifest.json build.sh Sources/Penguin/App/AppState.swift
+          git commit -m "Bump yt-dlp to $YTDLP_VERSION and release $VERSION"
+          git push origin main
+          git fetch origin main
+          ./_tools/tag-release.sh "$VERSION"
+
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          # Penguin $VERSION
+
+          Automated dependency release: bundles yt-dlp $YTDLP_VERSION.
+
+          ## What changed
+
+          - Bundled yt-dlp updated to $YTDLP_VERSION. The full test suite and the real-download canary passed before this release was cut.
+
+          ## Updating
+
+          Penguin 0.2.1 and later can update themselves:
+
+          - **Settings › General** has **Check Now**, automatic checks, and an optional **Install updates automatically** switch (off by default).
+          - An update never interrupts a download; installation waits until the queue goes quiet.
+          - Because Penguin is ad-hoc signed, macOS may ask again for permissions (Full Disk Access, Keychain) after an update.
+
+          ## Installing
+
+          Penguin is ad-hoc signed and **not notarized**, so macOS may warn on first launch:
+
+          1. Right-click **Penguin.app** in Applications and choose **Open**.
+          2. Choose **Open** again in the dialog.
+          3. If macOS still blocks it, run \`xattr -dr com.apple.quarantine /Applications/Penguin.app\`.
+
+          Requires macOS 26 (Tahoe) or later on Apple Silicon.
+
+          ## Notes
+
+          - This release bundles a GPL FFmpeg development build; see \`THIRD_PARTY_NOTICES.txt\`.
+          - Check \`Penguin-$VERSION.dmg.sha256\` to verify the download.
+          EOF
+
+          assets=(
+            "dist/Penguin-$VERSION.dmg"
+            "dist/Penguin-$VERSION.dmg.sha256"
+            "dist/THIRD_PARTY_NOTICES.txt"
+            "dist/sparkle/Penguin-$VERSION.zip"
+            "dist/sparkle/appcast.xml"
+          )
+          shopt -s nullglob
+          for delta in dist/sparkle/*.delta; do
+            assets+=("$delta")
+          done
+          shopt -u nullglob
+
+          gh release create "v$VERSION" "${assets[@]}" \
+            --title "Penguin $VERSION" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --latest
+
+      - name: Record the release in the progress board
+        if: steps.mode.outputs.mode == 'release'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          python3 - "$VERSION" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          version = sys.argv[1]
+          build_text = pathlib.Path("build.sh").read_text(encoding="utf-8")
+          match = re.search(r'^BUILD_NUMBER="\$\{BUILD_NUMBER:-([^}"]+)\}"$', build_text, re.MULTILINE)
+          if not match:
+              raise SystemExit("error: could not find BUILD_NUMBER in build.sh")
+          build = match.group(1)
+
+          progress_path = pathlib.Path("PROGRESS.md")
+          text = progress_path.read_text(encoding="utf-8")
+          text = re.sub(
+              r'^Released: .*$',
+              f'Released: `v{version}`, marked Latest on GitHub; the moving `latest` tag points at the same commit.',
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          marker = "## Known gaps / follow-ups"
+          line = (
+              f"- `v{version}` (build {build}) was published automatically by the yt-dlp bump workflow "
+              "as the **Latest** release with a DMG, checksum, notices, Sparkle zip, and appcast."
+          )
+          if line not in text:
+              text = text.replace(marker, line + "\n\n" + marker, 1)
+          progress_path.write_text(text, encoding="utf-8")
+          PY
+          if git diff --quiet PROGRESS.md; then
+            exit 0
+          fi
+          git add PROGRESS.md
+          git commit -m "Record the $VERSION release in the progress board"
+          git push origin main
+
+      # Without the Sparkle signing secret, keep the old PR path so the bump
+      # still gets reviewed and no unsigned release is published.
+      - name: Commit the change
+        if: steps.mode.outputs.mode == 'pr'
+        run: |
+          version="${{ steps.bump.outputs.ytdlp_version }}"
+          git config user.name "penguin-bot"
+          git config user.email "penguin-bot@users.noreply.github.com"
+          git checkout -B "bump-yt-dlp-$version"
+          git add Tools/manifest.json
+          git commit -m "Bump yt-dlp to $version"
+          git push --force origin "HEAD:refs/heads/bump-yt-dlp-$version"
+
       - name: Open (or update) the pull request
-        if: steps.commit.outputs.changed == 'true'
+        if: steps.mode.outputs.mode == 'pr'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${{ steps.commit.outputs.version }}"
-          gh pr view "bump-yt-dlp-$version" >/dev/null 2>&1 || \
+          version="${{ steps.bump.outputs.ytdlp_version }}"
+          branch="bump-yt-dlp-$version"
+          if ! gh pr list --head "$branch" --state open --json number --jq 'length' | grep -q '^[1-9]'; then
             gh pr create \
               --title "Bump yt-dlp to $version" \
               --body "Automated dependency bump. The full test suite and the real-download canary passed before this PR was opened." \
-              --head "bump-yt-dlp-$version"
+              --head "$branch"
+          fi

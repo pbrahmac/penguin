@@ -11,7 +11,9 @@
 #   _tools/make-appcast.sh dist/sparkle
 #
 # The EdDSA private key stays in the login Keychain. `generate_appcast` finds it
-# automatically; it never belongs in the repository.
+# automatically; it never belongs in the repository. In CI, set
+# SPARKLE_PRIVATE_KEY to the base64 key exported with `generate_keys -x`; it is
+# piped to generate_appcast without writing a key file.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,8 +45,14 @@ fi
 
 mkdir -p "$ARCHIVE_DIR"
 echo "▸ Updating $ARCHIVE_DIR/$FEED_NAME"
-args=(--download-url-prefix "$DOWNLOAD_URL_PREFIX" -o "$ARCHIVE_DIR/$FEED_NAME" "$ARCHIVE_DIR")
-"$GENERATE" "${args[@]}"
+args=(--download-url-prefix "$DOWNLOAD_URL_PREFIX" -o "$ARCHIVE_DIR/$FEED_NAME")
+if [[ -n "${SPARKLE_PRIVATE_KEY:-}" ]]; then
+  clean_key="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | tr -d '\r\n')"
+  args+=(--ed-key-file -)
+  printf '%s\n' "$clean_key" | "$GENERATE" "${args[@]}" "$ARCHIVE_DIR"
+else
+  "$GENERATE" "${args[@]}" "$ARCHIVE_DIR"
+fi
 
 echo "✓ Wrote $ARCHIVE_DIR/$FEED_NAME"
 echo "  Host the archive and appcast together, then set SPARKLE_FEED_URL when"
