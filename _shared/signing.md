@@ -98,9 +98,12 @@ SPARKLE_PUBLIC_ED_KEY=... \
 
 `_tools/make-update-archive.sh` zips the app and `_tools/make-appcast.sh` wraps
 Sparkle's `generate_appcast`. The EdDSA private key lives in the login Keychain
-(`generate_keys`), never in the repository. Host the appcast and the archives
-together. The archive is signed by Sparkle's EdDSA signature; it is not
-Developer ID signed, because no certificate exists on this machine.
+(`generate_keys`), never in the repository. For automatic releases in GitHub
+Actions it is stored as the encrypted repository secret
+`SPARKLE_PRIVATE_KEY`; `_tools/make-appcast.sh` pipes that value to
+`generate_appcast --ed-key-file -` without creating a key file. Host the appcast
+and the archives together. The archive is signed by Sparkle's EdDSA signature;
+it is not Developer ID signed, because no certificate exists on this machine.
 
 Sparkle itself is linked from SwiftPM, copied into `Contents/Frameworks`, and
 signed by both scripts. Deltas are produced when the previous archives are

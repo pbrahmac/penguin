@@ -138,6 +138,35 @@ until it is published as a non-prerelease, so publish promptly after tagging.
 After publishing, open **Settings › General** in the previous build and press
 **Check Now** to confirm it offers the new version.
 
+## Automated yt-dlp bump releases
+
+The scheduled **Bump yt-dlp** workflow (`.github/workflows/bump-yt-dlp.yml`)
+checks for a newer yt-dlp, applies the manifest change, and runs the full test
+suite and real-download canary. When yt-dlp changed and the tests pass:
+
+- If the repository secret **`SPARKLE_PRIVATE_KEY`** is set, the workflow bumps
+  the patch version and build number with `_tools/bump-app-version.sh` in
+  `build.sh` and `AppState.swift`, builds the app and DMG, regenerates the
+  signed Sparkle appcast (seeding `dist/sparkle` with the previous release's zip
+  and `appcast.xml` for deltas), commits to `main`, pushes `vX.Y.Z` and
+  `latest` via `_tools/tag-release.sh`, publishes the release as **Latest**,
+  and records it in `PROGRESS.md`.
+- If the secret is missing, it falls back to pushing a `bump-yt-dlp-<version>`
+  branch and opening (or updating) a pull request, so the bump is reviewed
+  instead of publishing an unsigned appcast.
+
+Store the secret once from the release Mac (never commit the key):
+
+```bash
+Tools/sparkle/bin/generate_keys -x /tmp/penguin-sparkle.key
+gh secret set SPARKLE_PRIVATE_KEY < /tmp/penguin-sparkle.key
+rm -f /tmp/penguin-sparkle.key
+```
+
+`_tools/make-appcast.sh` reads `SPARKLE_PRIVATE_KEY` when set and pipes it to
+`generate_appcast` on standard input; otherwise it uses the login Keychain as
+before.
+
 ## Release checklist
 
 - [ ] Version and build number bumped and committed.

@@ -86,6 +86,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - [x] Update deferred while a download is active
 - [x] Resume partial downloads: per-job temp files survive failure/cancel/quit, retries share the original directory, 7-day expiry, manual **Clear Partial Downloads**, and one automatic retry for transient network failures
 - [x] `_tools/bump-yt-dlp.sh` (check/apply, tests, canary) and scheduled CI workflow
+- [x] Automatic release cut when the bump is green, using the `SPARKLE_PRIVATE_KEY` secret (falls back to a PR when unset)
 - [x] `_tools/make-appcast.sh` (wraps Sparkle `generate_appcast`)
 - [x] Third-party notices, LICENSE, README updates, app icon, versioning
 - [x] `build.sh` assembles a launchable arm64 app with pinned helpers

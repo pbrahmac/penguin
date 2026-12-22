@@ -51,7 +51,7 @@ key stays in the Keychain and the public key is committed in `build.sh`.
 | Surface | Role |
 |---|---|
 | `build.sh` / `_tools/` | run the steps |
-| GitHub Actions | scheduled bump and CI |
+| GitHub Actions | scheduled bump; cuts the release automatically when green and `SPARKLE_PRIVATE_KEY` is set, else opens a PR |
 | GitHub Releases | published artifacts, including the Sparkle appcast |
 
 ## See

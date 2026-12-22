@@ -26,6 +26,7 @@ and the runbook it points at when the step is a release step.
 | Update archive | `./_tools/make-update-archive.sh` | `dist/sparkle/Penguin-<version>.zip`; Sparkle's update payload |
 | Tag release | `./_tools/tag-release.sh <version>` | `vX.Y.Z` and the moving `latest` tag both pushed |
 | Bump yt-dlp | `./_tools/bump-yt-dlp.sh` (dry run), then `--apply` | `Tools/manifest.json` + lockfile; tests and canary must pass |
+| Bump app version | `./_tools/bump-app-version.sh` | increments `build.sh` and the `AppState.swift` fallback; prints the new version |
 | Appcast | `SPARKLE_BIN=… DOWNLOAD_URL_PREFIX=… ./_tools/make-appcast.sh dist/sparkle` | signed `appcast.xml`; needs Sparkle `generate_appcast` and the Keychain key |
 | Ad-hoc sign | `./_tools/sign-adhoc.sh <app>` | `codesign --verify --strict` passes |
 | Release sign | `./_tools/sign-and-notarize.sh <app>` | externally limited: needs a Developer ID certificate |
