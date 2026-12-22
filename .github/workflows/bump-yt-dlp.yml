@@ -65,13 +65,13 @@ jobs:
           set -euo pipefail
           # Sparkle 2.10.1 tools, matching Package.resolved.
           curl -fsSL --retry 3 \
-            -o "$RUNNER_TEMP/Sparkle.tar.xz" \
-            https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle.tar.xz
-          echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $RUNNER_TEMP/Sparkle.tar.xz" \
+            -o "$RUNNER_TEMP/Sparkle-2.10.1.tar.xz" \
+            https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz
+          echo "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  $RUNNER_TEMP/Sparkle-2.10.1.tar.xz" \
             | shasum -a 256 -c -
           rm -rf Tools/sparkle
           mkdir -p Tools/sparkle
-          tar -xf "$RUNNER_TEMP/Sparkle.tar.xz" -C Tools/sparkle
+          tar -xf "$RUNNER_TEMP/Sparkle-2.10.1.tar.xz" -C Tools/sparkle
           python3 -m venv "$RUNNER_TEMP/dmgbuild-venv"
           "$RUNNER_TEMP/dmgbuild-venv/bin/python" -m pip install --quiet dmgbuild
           echo "$RUNNER_TEMP/dmgbuild-venv/bin" >> "$GITHUB_PATH"
