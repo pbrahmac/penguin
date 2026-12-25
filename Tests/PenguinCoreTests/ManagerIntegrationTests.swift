@@ -67,7 +67,9 @@ struct DownloadManagerIntegrationTests {
         #expect(failed.state == .failed)
         #expect(failed.error?.kind == .unavailable)
 
-        // The partial files survive a failure so a retry can resume them.
+        // The partial files survive a failure so a retry can resume them. The
+        // summary must include them even while the queue loop is still
+        // finishing the failed run.
         let partialDirectory = env.paths.jobTempDirectory(name: failed.tempDirectoryName)
         #expect(FileManager.default.fileExists(atPath: partialDirectory.path))
         let stored = await manager.partialDownloadSummary()
