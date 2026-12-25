@@ -6,7 +6,7 @@ holds the factory reference and the checks that stop a run.
 Branch: `feature/sparkle-updates` (from `main` @ `373d369`)
 Started: 2026-12-02
 Plan: [_shared/spec.md](_shared/spec.md) (revision 3)
-Released: `v0.3.0`, marked Latest on GitHub; the moving `latest` tag points at the same commit.
+Released: `v0.3.1`, marked Latest on GitHub; the moving `latest` tag points at the same commit.
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked/externally limited
 
@@ -179,6 +179,8 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blo
 - Phase 13 live check: same setup, with `destination=` pointing at a not-yet-existing temp folder while Settings still said `~/Downloads` — the job downloaded unattended into the created folder and `~/Downloads` was unchanged (verified by directory listing diff). State restored and installed app relaunched as above.
 - `v0.3.0` (build 10) is published on GitHub as the **Latest** release (PR #11, CI green) with a DMG, checksum, notices, Sparkle zip and deltas (builds 6–9), and signed appcast; the `latest` git tag points at the same merge commit and `releases/latest/download/appcast.xml` serves the feed (enclosure and asset URLs verified returning 200).
 - `_tools/make-update-archive.sh` + `_tools/make-appcast.sh` produced a signed `appcast.xml` (`sparkle:edSignature`) from the built app using the Keychain key; the app launches and quits cleanly with Sparkle configured.
+
+- `v0.3.1` (build 11) was published automatically by the yt-dlp bump workflow as the **Latest** release with a DMG, checksum, notices, Sparkle zip, and appcast.
 
 ## Known gaps / follow-ups
 
