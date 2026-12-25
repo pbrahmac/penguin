@@ -1610,8 +1610,10 @@ public actor DownloadManager {
     }
 
     private var activePartialDirectoryName: String? {
-        guard let activeJobID else { return nil }
-        return jobs.first { $0.id == activeJobID }?.tempDirectoryName
+        guard let activeJobID,
+              let job = jobs.first(where: { $0.id == activeJobID }),
+              !job.state.isTerminal else { return nil }
+        return job.tempDirectoryName
     }
 
     /// Stored partials that can still be resumed, excluding the active download.
